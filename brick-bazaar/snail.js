@@ -1673,5 +1673,53 @@ window.BB_SNAIL = {
       'Go on. Tap. I will not judge.',
       'Ball on board. Say when.',
     ],
+    techBuy: [
+      'A proper invention. Held together by slime and optimism.',
+      'Tech tree! I drew the branches myself. Very wiggly.',
+      'Oh, you want the fancy wiring. Mind the sparks.',
+      'Pip signed off on this. He cannot read, so that was fast.',
+      'Science! Or close enough for the Bazaar.',
+    ],
+    chassisBuy: [
+      'A new hull! Mind the fresh varnish.',
+      'That paddle has more bolts than my cousin’s shed.',
+      'Pip immediately claimed the best seat on it.',
+      'Heavy-duty! Do not drop it on your toe.',
+    ],
+    attBuy: [
+      'Bolted right on. If it rattles, that means it works.',
+      'Warranty ends when the ball leaves the paddle.',
+      'A lovely attachment. Strictly street-legal on Tuesdays.',
+      'Pip calls it a feature. The Auditor calls it a violation.',
+    ],
+    bossTea: [
+      'I slipped it into the boss’s mug. Strictly herbal. Mostly.',
+      'One lump or two? I went with three and a mystery leaf.',
+      'The boss never checks the saucer. Rookie mistake.',
+      'Tea is served. Stand back.',
+    ],
+    bootleg: [
+      'Ambrose printed this level behind the skips. Half the bricks are upside down.',
+      'Strictly unofficial. Pays better though.',
+      'Do not mind the spelling on the sign. Ambrose was in a hurry.',
+    ],
+    ballPromote: [
+      'A promotion! They grow up so fast.',
+      'Look at that cap. Management material.',
+      'Senior Partner! Soon it will want a company paddle.',
+    ],
+    ballChairmanLost: [
+      'Made Chairman and immediately fell down the pit. Classic.',
+      'A tragic end to a glittering career. Send flowers.',
+      'Lost the Chairman! The Board of Bricks is thrilled.',
+    ],
+    jarBank: [
+      'Tip jar banked! My lettuce fund thanks you.',
+      'Safely in the till. Not a crack on it.',
+    ],
+    jarBreak: [
+      'My tip jar! Sweep it up, Pip!',
+      'Shattered! Half the tips went down the grate!',
+    ],
   },
 };

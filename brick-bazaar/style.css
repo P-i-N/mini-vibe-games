@@ -227,3 +227,89 @@ h2 { margin: 0 0 0.6em; font-size: 2em; }
 .ending { max-width: 22em; margin: 0.6em auto; text-align: left; }
 .ending p { margin: 0.45em 0; padding: 0.5em 0.8em; border-radius: 0.7em; background: #1c2233; border: 1px solid #ffd84a55; color: #ffe9c8; font-size: 0.9em; line-height: 1.3; }
 .lore.sundry { background: #2a2410; border-color: #ffd84a55; color: #ffe680; }
+
+/* Overclocked: Tech Points, Tech Tree, Paddle Lab, Boss Tea & Relic Tiers */
+.coins.tp { font-size: 0.92em; color: #7cf2a8; background: #102a1f; border-color: #7cf2a855; }
+.tab.special { border-color: #5ef0ff44; background: #142240; color: #aef6ff; }
+.tab.special.on { background: linear-gradient(180deg, #5ef0ff, #2f8cff); color: #041021; border-color: #5ef0ff; }
+.items.fullpane { display: flex; flex-direction: column; grid-template-columns: none; }
+
+/* Visual 4-Branch Tech Tree */
+.tech-wrap { display: flex; flex-direction: column; gap: 0.45em; width: 100%; }
+.tech-btabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3em; }
+.tech-btab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.1em; padding: 0.42em 0.2em; border-radius: 0.65em; border: 1.5px solid #ffffff20; background: #141833; color: #c9d0ff; font: inherit; font-weight: 800; font-size: 0.75em; cursor: pointer; }
+.tech-btab em { font-style: normal; font-size: 0.82em; opacity: 0.8; }
+.tech-btab.on { background: var(--bc, #5ef0ff); color: #070b1e; border-color: transparent; box-shadow: 0 0 0.7em color-mix(in srgb, var(--bc, #5ef0ff) 45%, transparent); }
+.tech-btab.can::after { content: ""; position: absolute; top: -0.2em; right: -0.2em; width: 0.55em; height: 0.55em; border-radius: 50%; background: #7cf2a8; box-shadow: 0 0 0.4em #7cf2a8; }
+.tech-sub { font-size: 0.78em; text-align: center; opacity: 0.92; }
+.tech-graph { position: relative; width: 100%; height: 18.5em; background: radial-gradient(circle at 50% 25%, #1b2248, #0d1024); border: 1px solid #ffffff1c; border-radius: 0.9em; overflow: hidden; }
+.tech-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tech-line { stroke-width: 2.5; stroke-dasharray: 5 4; transition: stroke 0.2s; }
+.tech-line.lit { stroke-dasharray: none; stroke-width: 3.5; filter: drop-shadow(0 0 4px currentColor); }
+.tech-node { position: absolute; transform: translate(-50%, -50%); width: 5.8em; min-height: 3.8em; padding: 0.28em 0.25em; border-radius: 0.8em; border: 2px solid #ffffff24;
+  background: #141833; color: #e8ecff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.08em; cursor: pointer; font: inherit; transition: transform 0.12s, box-shadow 0.15s; }
+.tech-node:active { transform: translate(-50%, -50%) scale(0.95); }
+.tech-node .tn-ic { font-size: 1.35em; line-height: 1; }
+.tech-node .tn-lv { font-size: 0.6em; font-weight: 900; color: #9aa3d6; }
+.tech-node .tn-nm { font-size: 0.62em; font-weight: 800; line-height: 1.1; text-align: center; }
+.tech-node.locked { opacity: 0.45; filter: saturate(0.4); }
+.tech-node.open { border-color: #ffffff44; }
+.tech-node.can { border-color: var(--bc, #5ef0ff); box-shadow: 0 0 0.85em var(--bc, #5ef0ff); animation: pulse 1.3s ease-in-out infinite alternate; }
+.tech-node.owned, .tech-node.max { background: linear-gradient(160deg, #1f2e56, #131c3a); border-color: var(--bc, #5ef0ff); }
+.tech-node.owned .tn-lv, .tech-node.max .tn-lv { color: #7cf2a8; }
+.tech-node.max { box-shadow: 0 0 0.7em #7cf2a866; }
+.tech-node.cap { width: 8.2em; border-width: 2.5px; }
+.tech-node.sel { outline: 2.5px solid #ffe680; outline-offset: 2px; z-index: 2; }
+.tech-detail { padding: 0.6em 0.7em; border-radius: 0.85em; background: #161a36; border: 1.5px solid color-mix(in srgb, var(--bc, #5ef0ff) 45%, #ffffff20); display: flex; flex-direction: column; gap: 0.35em; }
+.td-head { display: flex; align-items: flex-start; gap: 0.55em; }
+.td-ic { font-size: 1.7em; line-height: 1; }
+.td-nm { font-weight: 900; font-size: 0.95em; color: #ffe680; }
+.td-rk { font-size: 0.78em; color: #7cf2a8; margin-left: 0.35em; }
+.td-ds { font-size: 0.8em; color: #d3dafc; line-height: 1.3; margin-top: 0.12em; }
+.td-note { font-size: 0.72em; color: #8c96c9; font-style: italic; }
+
+/* Paddle Lab */
+.lab-wrap { display: flex; flex-direction: column; gap: 0.5em; width: 100%; padding-bottom: 0.3em; }
+.lab-stage { background: radial-gradient(circle at 50% 60%, #1b244c, #0b0e20); border: 1.5px solid #5ef0ff44; border-radius: 0.9em; padding: 0.45em; }
+.lab-canvas { width: 100%; height: 6.4em; display: block; border-radius: 0.6em; }
+.lab-meta { display: flex; flex-direction: column; gap: 0.25em; margin-top: 0.35em; font-size: 0.78em; color: #ffe680; }
+.lab-badges { display: flex; flex-wrap: wrap; gap: 0.25em; }
+.lab-badge { font-size: 0.86em; padding: 0.16em 0.45em; border-radius: 0.45em; background: #ffffff10; color: #8c96c9; border: 1px solid #ffffff16; }
+.lab-badge.on { background: #122f24; color: #7cf2a8; border-color: #7cf2a855; }
+.lab-sec { font-size: 0.8em; font-weight: 900; letter-spacing: 0.06em; color: #ffe680; text-transform: uppercase; margin-top: 0.2em; }
+.lab-sec small { text-transform: none; letter-spacing: 0; font-weight: 600; color: #9aa3d6; }
+.lab-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45em; }
+.lab-card { background: #161a36; border: 1.5px solid #ffffff1c; border-radius: 0.85em; padding: 0.55em; display: flex; flex-direction: column; gap: 0.25em; }
+.lab-card.eq { border-color: var(--cc, #5ef0ff); box-shadow: 0 0 0.85em color-mix(in srgb, var(--cc, #5ef0ff) 35%, transparent); background: linear-gradient(160deg, #1b2c52, #141833); }
+.lab-card.locked { opacity: 0.55; }
+.lab-card .top { display: flex; align-items: center; gap: 0.35em; }
+.lab-card .ic { font-size: 1.25em; }
+.lab-card .nm { font-weight: 900; font-size: 0.86em; color: #fff; flex: 1; }
+.lab-lv { font-size: 0.7em; font-weight: 900; color: #7cf2a8; background: #102a1f; padding: 0.1em 0.38em; border-radius: 0.4em; }
+.lab-card .ds { font-size: 0.74em; color: #b8c0f0; line-height: 1.26; flex: 1; }
+.slot-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3em; }
+.slot-tab { position: relative; padding: 0.42em 0.2em; border-radius: 0.65em; border: 1px solid #ffffff20; background: #141833; color: #b8c0f0; font: inherit; font-weight: 800; font-size: 0.74em; cursor: pointer; text-align: center; }
+.slot-tab i { font-style: normal; margin-left: 0.15em; }
+.slot-tab.on { background: #ffe680; color: #241900; border-color: #ffe680; }
+.slot-tab.can::after { content: ""; position: absolute; top: -0.2em; right: -0.2em; width: 0.5em; height: 0.5em; border-radius: 50%; background: #7cf2a8; }
+
+/* Relic Tiers, Fusion Telegraphing & Grimoire */
+.relic { position: relative; }
+.rtier { display: inline-block; font-size: 0.65em; font-weight: 900; letter-spacing: 0.08em; padding: 0.12em 0.45em; border-radius: 0.45em; margin-left: 0.4em; vertical-align: middle; background: #ffffff18; }
+.rfuse { margin-top: 0.3em; font-size: 0.75em; font-weight: 800; color: #7cf2a8; background: #122f24; border: 1px solid #7cf2a855; padding: 0.2em 0.45em; border-radius: 0.5em; display: inline-block; }
+.grimoire { grid-column: 1 / -1; background: #141a38; border: 1px solid #5ef0ff44; border-radius: 0.85em; padding: 0.55em 0.7em; font-size: 0.78em; color: #c9d0ff; display: flex; flex-direction: column; gap: 0.3em; }
+.grim-head { font-weight: 900; color: #ffe680; }
+.grim-head small { font-weight: 600; color: #8c96c9; }
+.grim-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5em; flex-wrap: wrap; padding-top: 0.25em; border-top: 1px dashed #ffffff1a; font-size: 0.92em; }
+.grim-row.done { color: #7cf2a8; }
+
+/* Boss Tea Sabotage Banner */
+.tea-bar { margin-top: 0.35em; padding: 0.5em 0.6em; border-radius: 0.8em; background: linear-gradient(160deg, #33192e, #1a1636); border: 1px solid #ff7ad966; flex-shrink: 0; }
+.tea-head { font-size: 0.78em; color: #ffb3e6; margin-bottom: 0.35em; }
+.tea-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.3em; }
+.tea-btn { display: flex; align-items: center; gap: 0.35em; padding: 0.38em 0.48em; border-radius: 0.6em; border: 1px solid #ffffff22; background: #ffffff10; color: #e8ecff; font: inherit; font-size: 0.74em; font-weight: 700; cursor: pointer; text-align: left; }
+.tea-btn.can { border-color: #ff7ad988; }
+.tea-btn.armed { background: #ff7ad9; color: #24071b; border-color: #ff7ad9; opacity: 1 !important; }
+.tea-btn:disabled { opacity: 0.45; cursor: default; }
+.tea-nm { flex: 1; }
+.tea-cost { font-size: 0.9em; font-weight: 900; opacity: 0.9; }

@@ -168,15 +168,18 @@
     { id: 'peamill', a: 'blaster', b: 'saw', icon: '🌪️', name: 'Pea Mill', text: 'A pea that hits a saw disc is shredded into three fast pellets.' },
     { id: 'livestring', a: 'arc', b: 'yoyo', icon: '🎸', name: 'Live String', text: 'Lightning runs up the yo-yo string and chains on from the yo-yo.' },
   ];
-  const comboOn = (c) => lv('gun_' + c.a) >= COMBO_LV && lv('gun_' + c.b) >= COMBO_LV;
+  const TECH = window.BB_TECH || { BRANCHES: [], NODES: [], CHASSIS: [], SLOTS: [], ATTACHMENTS: [], FEVERS: [], TEAS: [], BALL_RANKS: [], RELIC_TIERS: {} };
+  const techLv = (id) => (run && run.tech ? run.tech[id] || 0 : 0);
+  const comboReq = () => (techLv('t_combo') ? COMBO_LV - 1 : COMBO_LV);
+  const comboOn = (c) => lv('gun_' + c.a) >= comboReq() && lv('gun_' + c.b) >= comboReq();
   const combo = (id) => comboOn(COMBOS.find((c) => c.id === id));
   const CATS = [
     { id: 'weap', name: '🔫 Guns' }, { id: 'drone', name: '🛰️ Drones' }, { id: 'gear', name: '🧲 Gear' },
     { id: 'ball', name: '⚪ Ball' }, { id: 'eco', name: '🪙 Coins' }, { id: 'blimp', name: '🎈 Blimps' },
     { id: 'wild', name: '🎲 Wild' }, { id: 'arcade', name: '🎪 Arcade' }, { id: 'dark', name: '🌶️ Spicy' }, { id: 'up', name: '⬆️ Upstairs' },
   ];
-  // The late game: from these levels the shop has seals, sets and more gear.
-  const SEAL_FROM = 26, SET_FROM = 26, FLARE_FROM = 26, BOY_FROM = 26;
+  // The late game: seals now open at level 10 so the Upstairs Relic Forge shines throughout the run.
+  const SEAL_FROM = 10, SET_FROM = 20, FLARE_FROM = 20, BOY_FROM = 22;
   // Pip and his pins; the rules are at "Pip and his pins".
   // Coins are objects in the field: the bricks stop them. See coinVsBricks.
   const COIN_R = 7, COIN_BOUNCE = 0.3, COIN_REST_V = 40; // radius, share of the speed that a bounce keeps, the speed below which a coin comes to rest
@@ -428,29 +431,55 @@
     { id: 'u_fish', at: SEAL_FROM, cat: 'up', icon: '🐟', name: 'Bucket of Fish', seals: () => FISH_SEALS * (1 + (run.fish || 0)), full: () => relicChoices().length === 0,
       desc: () => 'The seals fetch you a relic gift, right now. Each bucket costs three seals more than the last.',
       use: () => { run.fish = (run.fish || 0) + 1; run.pendingRelic = true; } },
+    { id: 'u_mythic', at: SEAL_FROM, cat: 'up', icon: '🏛️', name: 'Gilded Pedestal', seals: 4, full: () => relicChoices([], 'mythic').length === 0,
+      desc: () => 'Draft 1 of 3 guaranteed MYTHIC or RARE build-defining relics!',
+      use: () => { run.pendingRelic = 'mythic'; } },
+    { id: 'u_transmute', at: SEAL_FROM, cat: 'up', icon: '🧪', name: "Alchemist's Vat", seals: 2,
+      full: () => !Object.keys(run.relics).some((id) => relicById(id) && !relicById(id).fused && relicById(id).tier !== 'mythic') || relicChoices().length === 0,
+      desc: () => 'Dissolve a random Common/Rare relic and draft a fresh replacement (boosted rarity)!',
+      use: () => {
+        const pool = Object.keys(run.relics).filter((id) => relicById(id) && !relicById(id).fused && relicById(id).tier !== 'mythic');
+        if (!pool.length) return '';
+        const drop = pick(pool), r = relicById(drop);
+        delete run.relics[drop]; run.pendingRelic = 'rare';
+        return `🧪 Dissolved ${r.icon} ${r.name}! Pick a fresh relic.`;
+      } },
+    { id: 'u_overclock', at: SEAL_FROM, cat: 'up', icon: '💠', name: 'Seal Stamp', seals: 3,
+      full: () => !Object.keys(run.relics).some((id) => !(run.relicUp && run.relicUp[id])),
+      desc: () => 'Overclock a random owned relic to ★ OVERCLOCKED (+50% potency & bonus glow!).',
+      use: () => {
+        run.relicUp = run.relicUp || {};
+        const pool = Object.keys(run.relics).filter((id) => !run.relicUp[id] && relicById(id));
+        if (!pool.length) return '';
+        const id = pick(pool), r = relicById(id);
+        run.relicUp[id] = true; sfx.relic();
+        return `💠 ★ OVERCLOCKED ${r.icon} ${r.name}! Its effects hit harder!`;
+      } },
   ];
   const FISH_SEALS = 3;
   // Relic fusion (Upstairs): two owned relics become one. keep = the fused relic also does what its two parts did.
   const FUSE_SEALS = 3;
   const FUSIONS = [
-    { id: 'tectonic', a: 'aftershock', b: 'seismic', keep: false, icon: '🗻', name: 'Tectonic', desc: 'Every 4th paddle bounce cracks the bricks in a cone above the paddle, with half the ball damage.' },
+    { id: 'tectonic', a: 'aftershock', b: 'seismic', keep: true, icon: '🗻', name: 'Tectonic', desc: 'Aftershock + Seismic. Every 4th paddle bounce also cracks a cone above the paddle.' },
     { id: 'brood', a: 'hydra', b: 'twinfever', keep: true, icon: '🪺', name: 'Brood', desc: 'Hydra Ball and Fever Twins. A ball from a split is a fireball for 2 seconds.' },
     { id: 'motherlode', a: 'chain', b: 'bombardier', keep: true, icon: '⛏️', name: 'Mother Lode', desc: 'Chain Reaction and Bombardier. A gold brick that breaks blasts the gold and bomb bricks next to it.' },
     { id: 'payday', a: 'coinshot', b: 'overload', keep: true, icon: '💵', name: 'Payday', desc: 'Coin Cannon and Coin Storm. The free shots fly to the nearest gold brick or chest.' },
     { id: 'mirrorspin', a: 'mirror', b: 'spin', keep: true, icon: '🪩', name: 'Mirror Spin', desc: 'Mirror Paddle and Curveball. The ghost paddle gives spin too, the other way.' },
-    { id: 'rebound', a: 'bank', b: 'popcorn', keep: true, icon: '🏓', name: 'Rebound', desc: 'Bank Shot and Popcorn. A banked hit also hits one brick next to it with ball damage.' },
-    { id: 'liein', a: 'snooze', b: 'stopwatch', keep: false, icon: '🛌', name: 'Lie-In', desc: 'The clock only runs while a ball is going up. Lazy bricks, lazy clock.' },
-    { id: 'dejavu', a: 'rewind', b: 'boomerang', keep: false, icon: '🔁', name: 'Déjà Vu', desc: 'Every lost ball rewinds, as often as you like. Each rewind costs 4 seconds of clock.' },
+    { id: 'rebound', a: 'bank', b: 'popcorn', keep: true, icon: '🏓', name: 'Rebound', desc: 'Bank Shot and Popcorn. A banked hit also pops a neighbour with the FULL banked damage.' },
+    { id: 'liein', a: 'snooze', b: 'stopwatch', keep: true, icon: '🛌', name: 'Lie-In', desc: 'Snooze + Stopwatch. The clock only runs while a ball is going up.' },
+    { id: 'dejavu', a: 'rewind', b: 'boomerang', keep: true, icon: '🔁', name: 'Déjà Vu', desc: 'Ctrl-Z + Boomerang. Every lost ball rewinds as often as you like (−4s clock).' },
     { id: 'daycare', a: 'jr', b: 'hydra', keep: true, icon: '🍼', name: 'Daycare', desc: "Pip Jr. and Hydra Ball. A split ball is a baby: half size, and it can't fall out for 4 seconds." },
     { id: 'yeti', a: 'snowball', b: 'frost', keep: true, icon: '🦍', name: 'Yeti', desc: 'Snowball and Frostbite. At a streak of 15 the ball ices the bricks. The next hit on ice does double.' },
     { id: 'shatter', a: 'frost', b: 'chain', keep: true, icon: '🧊', name: 'Shatter', desc: 'Frostbite and Chain Reaction. A monster that dies frozen shatters in a blast.' },
     { id: 'kungfu', a: 'pacifist', b: 'whip', keep: true, icon: '🥋', name: 'Kung Fu', desc: 'Pacifist and Whip Bounce. Whips in a row stack: +50% each, up to four times the damage.' },
     { id: 'sumo', a: 'accordion', b: 'snowball', keep: true, icon: '🍙', name: 'Sumo', desc: 'Accordion and Snowball. From DING ×3 the ball shakes the coins off every brick near its hit.' },
     { id: 'captain', a: 'hats', b: 'pirate', keep: true, icon: '⚓', name: "Captain's Hat", desc: 'Hat Rack and Sky Pirates. A popped blimp makes each hat fire a cannonball straight up.' },
-    { id: 'graveyard', a: 'nightshift', b: 'engine', keep: true, icon: '🦉', name: 'Graveyard Shift', desc: 'Night Shift and Fever Engine. At night a fever lasts until your streak breaks.' },
-    { id: 'ambulance', a: 'insurance', b: 'lawyer', keep: true, icon: '🚨', name: 'Ambulance Chaser', desc: 'Insurance Fraud and Crow Lawyer. Quill takes no fee, and a ball he misses pays the claim twice.' },
+    { id: 'graveyard', a: 'nightshift', b: 'engine', keep: true, icon: '🦉', name: 'Graveyard Shift', desc: 'Eclipse Lens and Fever Engine. During an Eclipse, Fever lasts until your streak breaks!' },
+    { id: 'ambulance', a: 'insurance', b: 'lawyer', keep: true, icon: '🚨', name: 'Ambulance Chaser', desc: 'Insurance Fraud and Crow Lawyer. Quill takes no fee, and a ball he misses pays double.' },
     { id: 'therapy', a: 'feelings', b: 'popcorn', keep: true, icon: '🛋️', name: 'Group Therapy', desc: 'Sensitive Bricks and Popcorn. The crying spreads two bricks far and lasts twice as long.' },
-    { id: 'lobster', a: 'hermit', b: 'leech', keep: false, icon: '🦞', name: 'Lobster', desc: "A bigger crab. Each level it moves into two relics that you don't own." },
+    { id: 'lobster', a: 'hermit', b: 'leech', keep: true, icon: '🦞', name: 'Lobster', desc: "Hermit + Brick Leech! Moves into TWO unowned relics each level AND still leeches lives." },
+    { id: 'blackstar', a: 'singularity', b: 'wormhole', keep: true, icon: '🌌', name: 'Event Horizon', desc: 'Singularity Core + Wormhole Rails. Every wall-warp also pulls nearby coins & sparks a mini gravity pulse!' },
+    { id: 'sawchain', a: 'sawblade', b: 'tether', keep: true, icon: '⚡', name: 'Plasma Chainsaw', desc: 'Buzzsaw Ball + Arc Tether. The tether arc burns twice as fast and spawns bonus coins on every slice!' },
   ];
   for (const f of FUSIONS) {
     ITEMS.push({ id: 'fuse_' + f.id, at: SEAL_FROM, cat: 'up', icon: '⚗️', name: 'Fuse: ' + f.name, seals: FUSE_SEALS, show: () => !!run.relics[f.a] && !!run.relics[f.b],
@@ -539,16 +568,12 @@
   };
   const SAND_S = 8, EDGE_S = 8, BET_PAYS = 2.5, SAFARI_S = 20;
   // Heat: the game adapts to the player. A fast clear adds heat, a slow clear removes heat.
-  // Each point makes bricks, monsters and bosses 25% tougher, and the level bonuses 6% bigger, up to 30%.
-  const HEAT_MIN = -6, HEAT_HP = 1.25, HEAT_PAY = 0.06, HEAT_PAY_MAX = 0.3;
+  // Rebalanced: gentler 15% HP curve per Heat point, and up to +60% bonus payout so high Heat feels rewarding!
+  const HEAT_MIN = -6, HEAT_HP = 1.15, HEAT_PAY = 0.06, HEAT_PAY_MAX = 0.6;
   const heatMult = () => Math.pow(HEAT_HP, run.heat);
-  // The change of Heat after a level. share = the part of the clock that the level took. A level that takes
-  // HEAT_TARGET of its clock changes nothing; a faster or slower level moves Heat in proportion, so that one very
-  // fast level is answered at once. The caller scales the share to a map of HEAT_BRICKS bricks, because a small map
-  // is always quick.
-  const HEAT_TARGET = 0.4, HEAT_GAIN = 0.5, HEAT_BRICKS = 50;
-  const heatStep = (share, late) => (late ? -3 : clamp(Math.round((HEAT_GAIN * Math.log(HEAT_TARGET / Math.max(share, 0.03))) / Math.log(HEAT_HP)), -3, 3));
-  const heatPay = () => 1 + Math.min(pact('sauce') ? 0.6 : HEAT_PAY_MAX, HEAT_PAY * Math.max(0, run.heat));
+  const HEAT_TARGET = 0.5, HEAT_GAIN = 0.45, HEAT_BRICKS = 50;
+  const heatStep = (share, late) => (late ? -3 : clamp(Math.round((HEAT_GAIN * Math.log(HEAT_TARGET / Math.max(share, 0.04))) / Math.log(HEAT_HP)), -3, 2));
+  const heatPay = () => 1 + Math.min(pact('sauce') ? 0.9 : HEAT_PAY_MAX, HEAT_PAY * Math.max(0, run.heat));
   // The game holds these features back until the given level, so that a new player meets one thing at a time.
   const FROM = { capsules: 2, fever: 5, sales: 6, streak: 7, blimp: 8, clock: 9, sweet: 11, heat: 12, specials: 13, pin: 14, smash: 16 };
   // The first level on which each capsule can drop.
@@ -570,10 +595,10 @@
   // average run has earned when it reaches that level; earned() is what this run has earned. A richer run pays more
   // and a poorer run pays less, so that the shop cannot be bought empty early, whatever new coin source the game gets.
   // flat = an item whose price is a stake or is already made from other prices.
-  const PRICE_FROM = 12, PRICE_K = 0.65;
+  const PRICE_FROM = 12, PRICE_K = 0.4;
   const earned = () => run.coins + (run.spent || 0);
   const refCoins = (n) => 3.1 * Math.pow(n, 2.75);
-  const priceIndex = () => (run.level < PRICE_FROM ? 1 : clamp(Math.pow(earned() / refCoins(run.level), PRICE_K), 0.7, 99));
+  const priceIndex = () => (run.level < PRICE_FROM ? 1 : clamp(Math.pow(earned() / refCoins(run.level), PRICE_K), 0.7, 2.4));
   // SUNDRY MINDS THE SHOP: from SUNDRY_FROM, on one visit in every ten levels (never before a boss), the small snail
   // from the parcel keeps the till. He moves every price tag of the open upgrades to another upgrade, so some are
   // very cheap and some very dear. A tag is gone after one purchase. Sundry does not talk.
@@ -595,8 +620,13 @@
   function itemCost(it) {
     if (it.seals) return typeof it.seals === 'function' ? it.seals() : it.seals;
     if (it.price) return Math.round(it.price() * (it.flat ? 1 : priceIndex()));
-    if (run.sundry && run.sundry[it.id] != null) return run.sundry[it.id];
-    const base = it.base * Math.pow(it.grow, lv(it.id) + due(it.id)), cost = Math.round(base * (onSale(it) ? SALE : 1) * haggleF(it) * priceIndex() * pactK(it));
+    const base = it.base * Math.pow(it.grow, lv(it.id) + due(it.id));
+    if (run.sundry && run.sundry[it.id] != null) {
+      const sc = Math.round(run.sundry[it.id] * haggleF(it));
+      return priceLocked(it) ? Math.min(sc, Math.round(base)) : sc;
+    }
+    const saleF = onSale(it) ? (techLv('t_deals') ? 0.6 : SALE) : 1;
+    const cost = Math.round(base * saleF * haggleF(it) * priceIndex() * pactK(it));
     // a lock never makes the price higher
     return priceLocked(it) ? Math.min(cost, Math.round(base)) : cost;
   }
@@ -679,7 +709,6 @@
   const tipCost = () => Math.max(1, Math.round(coinVal() * (1 + run.tips / 4)));
   function tip() {
     if (run.coins < tipCost()) { quip('poor'); sfx.nope(); return; }
-    run.spent = (run.spent || 0) + tipCost();
     run.coins -= tipCost(); run.tips++; shopMsg = '';
     keeper = TIP_LINES[run.tips] || snailSay('tip'); sfx.coin(run.tips % 8);
     if (run.tips === 10) { sticker('tipper'); if (upgradePool().length) shopMsg = ITEM_BY_ID.box.use(); }
@@ -701,7 +730,7 @@
     if (itemState(it) !== 'ok') { sfx.nope(); quip('poor'); return false; }
     const sale = onSale(it), cost = itemCost(it), setsBefore = SETS.filter(setOn), combosBefore = COMBOS.filter(comboOn);
     if (it.seals) run.seals -= cost;
-    else { run.coins -= cost; run.spent = (run.spent || 0) + cost; lastPaid = cost; }
+    else { run.coins -= cost; if (it.base && !it.use) run.spent = (run.spent || 0) + cost; lastPaid = cost; }
     shopMsg = ''; lastBox = null;
     if (it.use) shopMsg = it.use() || '';
     else {
@@ -720,12 +749,14 @@
   }
 
   // ---------- run / save ----------
+  const newPaddleState = () => ({ chassis: 'mk1', clv: { mk1: 1 }, slots: { left: null, right: null, core: null, tips: null }, att: {} });
   let run = null;
   function newRun() {
     return { level: 1, coins: 0, lives: 3, up: {}, lifeBought: 0, relicsBought: 0, score: 0,
-      relics: {}, fever: 0, deals: [], pendingRelic: false, champion: false, bonusStart: 0, stats: newStats(),
+      relics: {}, relicUp: {}, vetHits: 0, fever: 0, deals: [], pendingRelic: false, champion: false, bonusStart: 0, stats: newStats(),
       heat: 0, bet: 0, offer: null, nextSpecial: null, safariAt: 0, pendingSafari: false,
-      spent: 0, kit: 'none', pv: 1, tips: 0, dare: null, dareOffer: null, banked: {}, star3: 0, seals: 0, sealsEver: 0, quill: newQuill() };
+      spent: 0, kit: 'none', pv: 1, tips: 0, dare: null, dareOffer: null, banked: {}, star3: 0, seals: 0, sealsEver: 0, quill: newQuill(),
+      tp: 0, tpEver: 0, tech: {}, paddle: newPaddleState(), bossTea: null, bootleg: false };
   }
   const newStats = () => ({ bricks: 0, coins: 0, streak: 0, foes: 0, stars: 0, blimps: 0 });
   // bands = the QUILL_BANDS that Quill Cheapwing has visited, beaten = the visits that ended with him driven off
@@ -736,7 +767,8 @@
     if (!r || typeof r.level !== 'number') return null;
     r.up = r.up || {};
     // older saves do not have these fields
-    r.relics = r.relics || {}; r.fever = r.fever || 0; r.deals = r.deals || [];
+    r.relics = r.relics || {}; r.relicUp = r.relicUp || {}; r.vetHits = r.vetHits || 0;
+    r.fever = r.fever || 0; r.deals = r.deals || [];
     r.lifeBought = r.lifeBought || 0; r.relicsBought = r.relicsBought || 0; r.bonusStart = r.bonusStart || 0;
     r.stats = Object.assign(newStats(), r.stats || {});
     if (r.spent == null) {
@@ -751,12 +783,94 @@
     if (!DARES[r.dareOffer]) r.dareOffer = null;
     r.heat = r.heat || 0; r.bet = r.bet || 0; r.tips = r.tips || 0; r.banked = r.banked || {}; r.star3 = r.star3 || 0;
     r.seals = r.seals || 0; r.sealsEver = r.sealsEver || 0; r.quill = r.quill || newQuill();
+    r.tp = r.tp || 0; r.tpEver = r.tpEver || 0; r.tech = r.tech || {};
+    r.paddle = Object.assign(newPaddleState(), r.paddle || {});
+    r.paddle.clv = Object.assign({ mk1: 1 }, r.paddle.clv || {});
+    r.paddle.slots = Object.assign({ left: null, right: null, core: null, tips: null }, r.paddle.slots || {});
+    r.paddle.att = r.paddle.att || {};
+    r.bossTea = r.bossTea || null; r.bootleg = !!r.bootleg;
+    if (r.hermit) r.hermit = r.hermit.filter(relicById);
     // a save from before the pacts has a kit that no longer exists
     if (!r.pv) { r.kit = 'none'; r.pv = 1; }
     // The Big Ball upgrade is gone. A save that has it gets the coins back.
     for (let i = 0; i < (r.up.bigball || 0); i++) r.coins += Math.round(85 * Math.pow(1.8, i));
     delete r.up.bigball;
     return r;
+  }
+
+  // ---------- Tech Tree, Paddle Chassis & Modular Attachments helpers ----------
+  const techById = (id) => TECH.NODES.find((n) => n.id === id);
+  const chassisById = (id) => TECH.CHASSIS.find((c) => c.id === id) || TECH.CHASSIS[0];
+  const attById = (id) => TECH.ATTACHMENTS.find((a) => a.id === id);
+  const myChassis = () => chassisById(run && run.paddle ? run.paddle.chassis : 'mk1');
+  const chassisLv = (id) => (run && run.paddle && run.paddle.clv ? run.paddle.clv[id] || 0 : id === 'mk1' ? 1 : 0);
+  const attSlot = (slot) => (run && run.paddle && run.paddle.slots ? run.paddle.slots[slot] : null);
+  const hasAtt = (id) => !!(run && run.paddle && run.paddle.slots && Object.values(run.paddle.slots).includes(id));
+  const attPower = () => (myChassis().id === 'mk5' ? 1.3 : 1) * (1 + 0.1 * Math.max(0, chassisLv(myChassis().id) - 1));
+  const relicUp = (id) => !!(run && run.relicUp && run.relicUp[id]);
+  const techCost = (n) => Math.round(n.cost * Math.pow(1.75, techLv(n.id)));
+  const techTpCost = (n) => n.tp;
+  function techReqMet(n) {
+    if (!n.req || !n.req.length) return true;
+    return n.anyReq ? n.req.some((r) => techLv(r) > 0) : n.req.every((r) => techLv(r) > 0);
+  }
+  function techCanBuy(n) {
+    return !!run && techLv(n.id) < n.max && techReqMet(n) && run.tp >= techTpCost(n) && run.coins >= techCost(n);
+  }
+  function buyTech(id) {
+    const n = techById(id);
+    if (!n || !techCanBuy(n)) { sfx.nope(); quip('poor'); return false; }
+    run.tp -= techTpCost(n); run.coins -= techCost(n);
+    run.tech[id] = techLv(id) + 1;
+    shopMsg = `${n.icon} ${n.name} Lv ${run.tech[id]} unlocked!`;
+    quip('techBuy'); sfx.techBuy(); buzz(18); saveRun(); return true;
+  }
+  function buyOrEquipChassis(id) {
+    const c = chassisById(id); if (!c || !run) return false;
+    const cl = chassisLv(id);
+    if (cl > 0) {
+      if (run.paddle.chassis === id && cl < 3) {
+        const cost = Math.round(c.upCost * Math.pow(1.6, cl - 1)), tp = c.upTp || 1;
+        if (run.coins < cost || run.tp < tp) { sfx.nope(); quip('poor'); return false; }
+        run.coins -= cost; run.tp -= tp; run.paddle.clv[id] = cl + 1;
+        shopMsg = `${c.icon} ${c.name} upgraded to Lv ${cl + 1}!`;
+        quip('chassisBuy'); sfx.techBuy(); buzz(18); saveRun(); return true;
+      }
+      run.paddle.chassis = id; shopMsg = `${c.icon} Equipped ${c.name}!`; sfx.tab(); saveRun(); return true;
+    }
+    if (run.level < c.at || run.coins < c.cost || run.tp < (c.tp || 0)) { sfx.nope(); quip('poor'); return false; }
+    run.coins -= c.cost; run.tp -= (c.tp || 0); run.paddle.clv[id] = 1; run.paddle.chassis = id;
+    shopMsg = `${c.icon} Built & equipped ${c.name}!`;
+    quip('chassisBuy'); sfx.techBuy(); buzz(24); saveRun(); return true;
+  }
+  function buyOrEquipAtt(id) {
+    const a = attById(id); if (!a || !run) return false;
+    if (run.paddle.att[id]) {
+      const cur = run.paddle.slots[a.slot];
+      run.paddle.slots[a.slot] = cur === id ? null : id;
+      shopMsg = cur === id ? `🔧 Unmounted ${a.icon} ${a.name}.` : `🔧 Mounted ${a.icon} ${a.name} on ${a.slot}!`;
+      sfx.tab(); saveRun(); return true;
+    }
+    if (run.level < a.at || run.coins < a.cost || run.tp < (a.tp || 0)) { sfx.nope(); quip('poor'); return false; }
+    run.coins -= a.cost; run.tp -= (a.tp || 0); run.paddle.att[id] = true; run.paddle.slots[a.slot] = id;
+    shopMsg = `🔧 Built & mounted ${a.icon} ${a.name}!`;
+    quip('attBuy'); sfx.techBuy(); buzz(20); saveRun(); return true;
+  }
+  function earnTP(stars, boss) {
+    let n = 1 + (stars === 3 ? 1 : 0) + (boss ? 2 : 0);
+    if (G && G.timeUp) n = Math.max(1, n - 1);
+    run.tp = (run.tp || 0) + n; run.tpEver = (run.tpEver || 0) + n;
+    return n;
+  }
+  function canAffordAnyTech() { return TECH.NODES.some(techCanBuy); }
+  function canAffordAnyLab() {
+    if (!run) return false;
+    return TECH.CHASSIS.some((c) => {
+      const cl = chassisLv(c.id);
+      if (cl === 0) return run.level >= c.at && run.coins >= c.cost && run.tp >= (c.tp || 0);
+      if (run.paddle.chassis === c.id && cl < 3) return run.coins >= Math.round(c.upCost * Math.pow(1.6, cl - 1)) && run.tp >= (c.upTp || 1);
+      return false;
+    }) || TECH.ATTACHMENTS.some((a) => !run.paddle.att[a.id] && run.level >= a.at && run.coins >= a.cost && run.tp >= (a.tp || 0));
   }
   let best = store.get(BEST_KEY, { level: 0, score: 0 });
 
@@ -903,7 +1017,7 @@
     else say(W / 2, H * 0.5, '🧿 The penny got away!', '#ff6b8b', 1.8, true);
   }
   // Dragon's Hoard: +10% ball damage for each pile of HOARD_STEP coins (times the coin value and the price index).
-  const hoardBonus = () => (pact('hoard') ? Math.min(HOARD_MAX, 0.1 * Math.floor(run.coins / (HOARD_STEP * levelVal() * priceIndex()))) : 0);
+  const hoardBonus = () => (pact('hoard') ? Math.min(HOARD_MAX, 0.1 * Math.floor(run.coins / (HOARD_STEP * levelVal()))) : 0);
   // share of the player's coins falls from the top of the field as real coins: they can be caught again
   function spillCoins(share, word) {
     const total = Math.floor(run.coins * share);
@@ -1157,7 +1271,10 @@
 
   // Generous on the first levels (more so on the first three), then it grows slowly: late levels must not drag.
   const parTime = (n) => Math.min(100, Math.round((n <= 3 ? 15 : 0) + 45 + 6 * Math.min(n, 8) + 2.5 * clamp(n - 8, 0, 8) + 1.5 * Math.max(0, n - 16)));
-  function basePaddleW() { return 84 * (1 + 0.12 * lv('width')) * (odd('grease') ? 1.5 : 1); }
+  function basePaddleW() {
+    const ch = myChassis(), cl = chassisLv(ch.id);
+    return (84 * (1 + 0.12 * lv('width')) * ch.wMul * (1 + 0.08 * Math.max(0, cl - 1)) + (hasAtt('att_blades') ? 24 : 0)) * (odd('grease') ? 1.5 : 1);
+  }
   function puDur(base) { return base * (1 + 0.15 * lv('puluck')); }
 
   const MIMIC_FROM = 12, PANIC_FROM = 10, BIRD_FROM = 6;
@@ -2444,10 +2561,46 @@
     }
     // drones. A bonus round has none: there the player earns the coins.
     if (!safari) addDrones();
+    // Overclocked systems state for this level
+    G.well = null; G.bola = null; G.bolaT = 10; G.orbs = []; G.tesla = 0; G.furnace = 0; G.furnaceHot = false;
+    G.jar = { coins: 0, broken: false }; G.dreadShieldT = 0; G.botSurge = 0; G.magZapN = 0; G.midasN = 0;
+    G.pinBumpers = !safari && relic('pinball') ? [
+      { x: W * 0.24, y: 390, r: 16, flash: 0 }, { x: W * 0.5, y: 345, r: 18, flash: 0 }, { x: W * 0.76, y: 390, r: 16, flash: 0 },
+    ] : [];
+    G.feverBumpers = []; G.feverFlavour = null;
+    G.bootleg = !safari && !!run.bootleg;
+    if (G.bootleg) {
+      run.bootleg = false;
+      // Ambrose's Bootleg Copy: mirror/flip bricks, mangle title, turn some into jelly/pillow, +45% coins!
+      for (const b of G.bricks) {
+        b.col = COLS - 1 - b.col;
+        b.x = LEFT + b.col * (BW + GAP);
+        if (b.type === 'normal' && Math.random() < 0.25) b.type = pick(['jelly', 'pillow']);
+      }
+      G.def = Object.assign({}, G.def, { name: mangleName(G.def.name) + '™' });
+      G.blimpsLeft = (G.blimpsLeft || 0) + 2; if (G.blimpT < 0) G.blimpT = 5;
+      after(0.6, () => say(W / 2, H * 0.34, '🚪 AMBROSE BOOTLEG! +45% COINS', '#ff7ad9', 2, true));
+    }
+    if (G.boss && run.bossTea) {
+      const teaId = run.bossTea === 'mystery' ? pick(['decaf', 'pepper', 'sherbet']) : run.bossTea;
+      G.bossTea = { id: teaId, t: 3.5, yawn: 0 };
+      const teaObj = TECH.TEAS.find((x) => x.id === run.bossTea) || TECH.TEAS[0];
+      run.bossTea = null; saveRun();
+      after(0.8, () => {
+        if (!G.boss || G.boss.dead) return;
+        sfx.teaSip(); bossSay(teaObj.sip);
+        say(W / 2, G.boss.y + G.boss.h + 24, `🍵 ${teaObj.name}!`, '#ff7ad9', 1.8, true);
+      });
+    }
+    if (myChassis().id === 'mk5') G.shield = Math.max(G.shield || 0, 1);
     mode = 'play';
     hideOverlay();
     pauseBtn.style.display = 'block';
     startLevelTail(safari);
+  }
+  function mangleName(s) {
+    const words = String(s || 'Bazaar').split(' ');
+    return words.map((w) => (w.length > 4 ? w[0] + w[2] + w[1] + w.slice(3) : w)).join(' ');
   }
   function addDrones() {
     for (let i = 0; i < lv('d_orbit'); i++) G.drones.push({ type: 'orbit', a: (i / Math.max(1, lv('d_orbit'))) * Math.PI * 2, cd: 0.5 + i * 0.3, x: W / 2, y: PADDLE_Y - 40 });
@@ -2527,6 +2680,8 @@
     if (odd('bouncy')) s *= 1.25;
     if (G.fx.slow > 0) s *= 0.68;
     if (G.fx.moon > 0) s *= MOON_BALL;
+    if (relic('sawblade')) s *= 1.16;
+    if (feverOn() && G.feverFlavour === 'pinball') s *= 1.18;
     return s;
   }
 
@@ -2625,28 +2780,59 @@
   function coinWorth() { const raw = coinVal() * coinMult() * (G && G.safari ? miniMult() : 1); return Math.floor(raw) + (Math.random() < raw % 1 ? 1 : 0); }
   function collectCoin(c) {
     if (G.safari === 'stock') G.popped++;
-    run.coins += c.val; G.levelCoins += c.val; run.stats.coins += c.val;
+    let val = c.val;
+    if (c.hadOn && techLv('t_mint')) val = Math.round(val * (1 + 0.35 * techLv('t_mint')));
+    if (G.bootleg) val = Math.round(val * 1.45);
+    if (relic('nightshift') && night()) val = Math.round(val * 1.5);
+    // Attachment: Mortimer's Tip Jar (left mount) catches coins near the left half of paddle!
+    if (hasAtt('att_jar') && G.jar && !G.jar.broken && Math.abs(c.x - (paddle.x - paddle.w / 2 + 12)) < 38 && G.clearT < 0) {
+      G.jar.coins += val; sfx.clinkJar(G.jar.coins);
+      say(paddle.x - paddle.w / 2 + 12, PADDLE_Y - 22, `🏺 ${G.jar.coins}`, '#ffe680', 0.65);
+      burst(c.x, c.y, '#ffe680', 3, 90);
+      return;
+    }
+    run.coins += val; G.levelCoins += val; run.stats.coins += val;
     botCoin();
-    if (relic('overload') && ++G.coinCount % 30 === 0) for (let i = 0; i < 3; i++) after(i * 0.15, stormStrike);
+    // Attachment: Coin Furnace (core)
+    if (hasAtt('att_furnace') && !G.furnaceHot && ++G.furnace >= 8) {
+      G.furnace = 0; G.furnaceHot = true; sfx.pu();
+      say(paddle.x, PADDLE_Y - 34, '🏭 FURNACE CHARGED!', '#ffb02e', 0.9);
+    }
+    // Tech: Static Pull (magnetized coins zap nearby bricks)
+    if (techLv('t_magzap') && G.clearT < 0 && anyTarget() && ++G.magZapN % (techLv('t_magzap') >= 2 ? 3 : 5) === 0) {
+      const tgt = nearestTarget(c.x, c.y);
+      if (tgt) { const [tx, ty] = centerOf(tgt); G.bolts.push({ pts: [[c.x, c.y], [tx, ty]], t: 0.18, T: 0.18, c: '#7cf2a8' }); hitTarget(tgt, ballDmg()); sfx.zap(); }
+    }
+    // Tech Capstone: MIDAS CANNON!
+    if (techLv('t_midas') && G.clearT < 0 && anyTarget() && ++G.midasN % 6 === 0) {
+      const x = clamp(c.x, 12, W - 12);
+      G.shots.push({ x, y: PADDLE_Y - 8, vx: 0, vy: -760, dmg: ballDmg() * 2, k: 'orbit', pierce: 3 });
+      sfx.shot(); ring(x, PADDLE_Y - 6, 26, '#ffd84a', 0.25);
+    }
+    if (relic('overload') && ++G.coinCount % (relicUp('overload') ? 18 : 25) === 0) for (let i = 0; i < 3; i++) after(i * 0.15, stormStrike);
     // quick pickups climb the scale
     G.coinChain = G.coinChainT > 0 ? G.coinChain + 1 : 0; G.coinChainT = 0.6;
     sfx.coin(G.coinChain); hud.coinPop = 1;
     // coins grabbed in quick succession add up in one growing number
     const sum = G.coinText;
     if (sum && sum.t > sum.T - 0.45) {
-      sum.n += c.val; sum.s = '+' + sum.n; sum.t = sum.T; sum.x += (c.x - sum.x) * 0.3; sum.y = c.y - 14; sum.sz = 13 + Math.min(11, Math.sqrt(sum.n));
+      sum.n += val; sum.s = '+' + sum.n; sum.t = sum.T; sum.x += (c.x - sum.x) * 0.3; sum.y = c.y - 14; sum.sz = 13 + Math.min(11, Math.sqrt(sum.n));
     } else {
-      say(c.x, c.y - 14, '+' + c.val, '#ffd84a', 0.7);
-      G.coinText = G.texts[G.texts.length - 1]; G.coinText.n = c.val;
+      say(c.x, c.y - 14, '+' + val, '#ffd84a', 0.7);
+      G.coinText = G.texts[G.texts.length - 1]; G.coinText.n = val;
     }
     burst(c.x, c.y, '#ffd84a', 3, 90);
-    if (relic('coinshot') && G.clearT < 0 && Math.random() < 0.3) {
+    if (relic('coinshot') && G.clearT < 0 && Math.random() < (relicUp('coinshot') ? 0.45 : 0.3)) {
       const pay = relic('payday'), x = clamp(c.x, 8, W - 8);
       G.shots.push({ x, y: PADDLE_Y - 6, vx: 0, vy: pay ? -520 : -700, dmg: gunDmg(1), k: 'orbit', homing: pay, target: pay ? paydayTarget(x) : null });
     }
   }
   function collectPU(p) {
     sfx.pu(); buzz(15); ach('pu', 'Caught a capsule. Yum');
+    // Tech: Capsule Drone spawns temporary laser striker orbs!
+    if (techLv('t_minibot') && G.clearT < 0) {
+      for (let i = 0; i < techLv('t_minibot'); i++) G.orbs.push({ a: rand(0, TAU), t: 12, cd: 0.4, x: paddle.x, y: PADDLE_Y - 40 });
+    }
     const k = p.k;
     if (capped('puluck') && !p.dose && ++G.puN % DOSE_EVERY === 0) {
       after(0.35, () => { say(paddle.x, PADDLE_Y - 60, 'DOUBLE DOSE!', '#ffffff', 0.9, true); collectPU({ x: paddle.x, y: PADDLE_Y - 30, k: rollPU(), dose: true }); });
@@ -2704,9 +2890,9 @@
   }
   const tossOk = (c) => (c.tossN || 0) < TOSS_MAX && G.level >= FROM.smash && !handsOn();
   function toss(c) {
-    G.tapT = -9; c.tossN = (c.tossN || 0) + 1; c.val *= 2;
+    G.tapT = -9; c.tossN = (c.tossN || 0) + 1; c.val = Math.round(c.val * (techLv('t_fat') ? 3 : 2));
     c.y = PADDLE_Y - COIN_R - 2; c.vy = -TOSS_V; c.vx = rand(-50, 50); paddle.squish = 1;
-    say(clamp(c.x, 60, W - 60), PADDLE_Y - 44, `TOSS! ×${2 ** c.tossN}`, '#ffd84a', 0.9, true);
+    say(clamp(c.x, 60, W - 60), PADDLE_Y - 44, `TOSS! ×${(techLv('t_fat') ? 3 : 2) ** c.tossN}`, '#ffd84a', 0.9, true);
     sfx.ding(c.tossN + 2); ring(c.x, PADDLE_Y, 40, '#ffd84a', 0.3, 3);
     heckle('toss', 'Double or nothing, with gravity.');
   }
@@ -2721,6 +2907,7 @@
   // FAT_N coins on one brick merge into a fat coin. It is worth FAT_K times their sum, it cracks its brick every
   // FAT_CRACK_S seconds, and it falls fast when the brick is gone.
   function mergeCoins() {
+    const fatNeed = Math.max(3, FAT_N - techLv('t_fat'));
     const piles = new Map();
     for (const c of G.coins) {
       if (!c.on || c.fat || c.dead) continue;
@@ -2728,8 +2915,8 @@
       piles.get(c.on).push(c);
     }
     for (const [k, pile] of piles) {
-      if (pile.length < FAT_N || !hurtable(k)) continue;
-      const part = pile.slice(0, FAT_N), x = clamp(part.reduce((a, c) => a + c.x, 0) / FAT_N, k.x + COIN_R, k.x + k.w - COIN_R);
+      if (pile.length < fatNeed || !hurtable(k)) continue;
+      const part = pile.slice(0, fatNeed), x = clamp(part.reduce((a, c) => a + c.x, 0) / fatNeed, k.x + COIN_R, k.x + k.w - COIN_R);
       for (const c of part) c.dead = true;
       G.coins.push({ x, y: k.y - COIN_R, vx: 0, vy: 0, spin: 0, val: Math.round(part.reduce((a, c) => a + c.val, 0) * FAT_K), fat: true, on: k, sat: true, crackT: FAT_CRACK_S, spilt: part.some((c) => c.spilt) });
       sfx.jackpot(); ring(x, k.y, 30, '#ffd84a', 0.4); say(clamp(x, 60, W - 60), k.y - 22, 'FAT COIN!', '#ffd84a', 1.1, true);
@@ -2941,6 +3128,9 @@
     if (special('slide')) landslide(b);
     if (special('cuckoo')) cuckoo(cx, cy);
     if (G.combo === COMET_AT && capped('momentum')) { say(clamp(cx, 60, W - 60), cy - 24, 'COMET!', '#ff8a3d', 1, true); sfx.fever(); }
+    if (b.iou) payIou(cx, cy);
+    if (b.type === 'gobble' && b.ate) burp(b, cx, cy);
+    if (b.lumpy) lumpyBroke(cx, cy);
     if (G.noLoot) return;
     if (capped('luck') && !(G.boss && G.boss.dead) && ++G.luckN % LUCK_EVERY === 0) {
       G.coins.push({ x: cx, y: cy, vx: 0, vy: -160, spin: 0, val: Math.round(coinWorth() * LUCK_FAT), fat: true, crackT: FAT_CRACK_S });
@@ -2948,9 +3138,6 @@
     }
     if (b.bingo) bingoBrick(b, cx, cy);
     if (G.auction && G.auction.k === b) auctionSold(cx, cy);
-    if (b.iou) payIou(cx, cy);
-    if (b.type === 'gobble' && b.ate) burp(b, cx, cy);
-    if (b.lumpy) lumpyBroke(cx, cy);
     if (b.conga) congaPaid(cx, cy);
     if (G.fx.panic > 0) dropCoin(cx, cy, 1, true);
     if (special('bill')) {
@@ -3260,8 +3447,8 @@
     say(clamp(x, 80, W - 80), y + 24, `${G.combo} STREAK! +${n} coins`, '#ffe680', 1.1);
     sfx.streak(G.combo / STREAK_STEP);
   }
-  // small = an echo from the Chain Reaction relic: quieter, with no hit-stop
-  function explode(x, y, rad, dmg, color, small = false) {
+  // small = an echo from the Chain Reaction relic: quieter, with no hit-stop; depth prevents infinite lag loops
+  function explode(x, y, rad, dmg, color, small = false, depth = 0) {
     shake(small ? 3 : 8); sfx.boom(small);
     if (!small) { G.hitstop = Math.max(G.hitstop, 0.045); flashScreen(color, 0.12); buzz(20); }
     burst(x, y, color, small ? 8 : 18, 260);
@@ -3270,8 +3457,11 @@
       if (!o.alive) continue;
       const dx = clamp(x, o.x, o.x + o.w) - x, dy = clamp(y, o.y, o.y + o.h) - y;
       if (dx * dx + dy * dy > rad * rad) continue;
-      const chain = relic('chain') && o.type !== 'bomb' && o.type !== 'tnt' && o.type !== 'stone';
-      if (hitBrick(o, dmg, false) && chain) after(0.09, () => explode(o.x + o.w / 2, o.y + o.h / 2, 26, 1, '#ffd23f', true));
+      const chain = relic('chain') && depth < 3 && o.type !== 'bomb' && o.type !== 'tnt' && o.type !== 'stone';
+      if (hitBrick(o, dmg, false) && chain) {
+        const echoDmg = Math.max(1, Math.round(dmg * (relicUp('chain') ? 0.75 : 0.5)));
+        after(0.09, () => explode(o.x + o.w / 2, o.y + o.h / 2, 32, echoDmg, '#ffd23f', true, depth + 1));
+      }
     }
     for (const f of G.foes) if (Math.hypot(f.x - x, f.y - y) <= rad + f.r) damageFoe(f, dmg);
     if (bossAt(x, y, rad)) damageBoss(dmg);
@@ -3338,7 +3528,7 @@
   // game time eases down to LULL_K of its speed, and the level clock with it. Any touch wakes it at once. It is a
   // soft pause for a busy hand. Off in the daily run, in bonus rounds and while Pip can drive; the pause menu has
   // a switch (meta.lull).
-  const LULL_WAIT = 1.5, LULL_TOUCH = 0.8, LULL_K = 0.3;
+  const LULL_WAIT = 4.5, LULL_TOUCH = 1.0, LULL_K = 0.3;
   function lullaby(dt) {
     const idle = meta.lull !== false && G.started && G.clearT < 0 && !G.down && !G.safari && !run.daily && !pipOn() && Math.abs(paddle.vx) < 4 && G.balls.some((b) => !b.stuck);
     G.lullT = idle ? G.lullT + dt : 0;
@@ -3358,7 +3548,7 @@
   }
   function drawLull() {
     if (mode !== 'play' || !G || G.lull < 0.05) return;
-    const s = '🌙 Lullaby · touch to wake', y = PADDLE_Y + 38;
+    const s = G.touch ? '🌙 Lullaby · touch to wake' : '🌙 Lullaby · move to wake', y = PADDLE_Y + 38;
     ctx.globalAlpha = G.lull; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 14px system-ui, sans-serif';
     const tw = ctx.measureText(s).width + 26;
     ctx.fillStyle = 'rgba(16,18,40,0.88)'; rr(W / 2 - tw / 2, y - 14, tw, 28, 14); ctx.fill();
@@ -3379,7 +3569,7 @@
     dt *= lull;
 
     G.time += dt;
-    if (G.started && G.clearT < 0 && !(relic('stopwatch') && feverOn()) && !(relic('liein') && !G.balls.some((b) => !b.stuck && b.vy < 0))) G.clock += dt;
+    if (G.started && G.clearT < 0 && !(relic('stopwatch') && feverOn()) && !(relic('liein') && !G.balls.some((b) => !b.stuck && b.vy < 0))) G.clock += dt * (relic('bloodclock') ? 1.25 : 1);
     if (G.banner > 0 && (G.started || G.banner > 1.2)) G.banner -= dt;
     for (const k in G.fx) if (G.fx[k] > 0) G.fx[k] = Math.max(0, G.fx[k] - dt);
     if (G.coinChainT > 0) G.coinChainT -= dt;
@@ -3391,19 +3581,24 @@
       G.blimpT = G.safari ? rand(0.6, 1) : special('blimps') ? 6 : --G.blimpsLeft > 0 ? rand(8, 13) : -1;
     }
 
-    // paddle (slime stun shrinks and slows it)
+    // paddle (slime stun shrinks and slows it; chassis speed & kick!)
     if (G.stun > 0) G.stun -= dt;
+    if (paddle.kick > 0) paddle.kick = Math.max(0, paddle.kick - dt * 6);
+    const ch = myChassis();
     const targetW = basePaddleW() * relicW() * (G.fx.wide > 0 ? 1.5 : 1) * (G.stun > 0 ? 0.75 : 1);
     paddle.w += (targetW - paddle.w) * Math.min(1, dt * 8);
     autopilot(dt);
     shuffleStep(dt);
-    paddle.x += (paddle.tx - paddle.x) * Math.min(1, dt * (G.stun > 0 ? 12 : odd('grease') ? 7 : pact('shell') ? 8 : 30));
+    const moveK = (G.stun > 0 ? 12 : odd('grease') ? 7 : pact('shell') ? 8 : 30) * ch.speed;
+    paddle.x += (paddle.tx - paddle.x) * Math.min(1, dt * moveK);
     paddle.x = clamp(paddle.x, paddle.w / 2, W - paddle.w / 2);
-    paddle.vx = (paddle.x - (paddle.px == null ? paddle.x : paddle.px)) / dt; paddle.px = paddle.x;
+    paddle.vx = dt > 1e-6 ? (paddle.x - (paddle.px == null ? paddle.x : paddle.px)) / dt : 0; paddle.px = paddle.x;
     if (G && relic('latepaddle')) { (G.padHist = G.padHist || []).push([G.time, paddle.x]); if (G.padHist.length > 60) G.padHist.shift(); }
     if (G.thumpT > 0) G.thumpT -= dt;
+    const thumpReq = ch.id === 'mk2' ? THUMP_V * 0.72 : THUMP_V;
     const wall = paddle.x <= paddle.w / 2 + 0.5 ? -1 : paddle.x >= W - paddle.w / 2 - 0.5 ? 1 : 0;
-    if (wall && wall * paddle.vx > THUMP_V && G.thumpT <= 0 && G.started && G.clearT < 0 && G.level >= THUMP_FROM && !handsOn()) thump(wall);
+    if (wall && wall * paddle.vx > thumpReq && G.thumpT <= 0 && G.started && G.clearT < 0 && (G.level >= THUMP_FROM || hasAtt('att_jar') || hasAtt('att_burn')) && !handsOn()) thump(wall);
+    updateOverclocked(dt);
 
     updateBalls(dt);
     updatePins(dt);
@@ -3485,8 +3680,10 @@
       const sp = sp0 * (b.vy > 0 && b.y > PADDLE_Y - CHILL_H && !b.stuck ? chill : 1) * (scared ? 0.7 : 1);
       b.r += (b.r0 * (mega() ? 1.7 : 1) * relicR(b) - b.r) * Math.min(1, dt * 10);
       if (b.frog || b.held) continue;
-      if (b.baby > 0) b.baby -= dt;
+      if (b.baby > 0) { b.baby -= dt; if (b.baby <= 0) b.baby = null; }
       if (b.fireT > 0) b.fireT -= dt;
+      if (b.slingshot > 0) b.slingshot -= dt;
+      if (b.bumperBoost > 0) b.bumperBoost -= dt;
       if (b.duckT > 0) b.duckT -= dt;
       if (b.discoT > 0) b.discoT -= dt;
       if (G.fx.barn > 0 && !b.stuck) takeStuds(b);
@@ -3505,9 +3702,18 @@
       // normalise speed, keep it from going too flat
       let v = Math.hypot(b.vx, b.vy) || 1;
       b.vx = (b.vx / v) * sp; b.vy = (b.vy / v) * sp;
-      if (Math.abs(b.vy) < sp * 0.28) { b.vy = (apple ? 1 : Math.sign(b.vy || -1)) * sp * 0.28; b.vx = Math.sign(b.vx) * Math.sqrt(sp * sp - b.vy * b.vy); }
+      if (Math.abs(b.vy) < sp * 0.28) { b.vy = (apple ? 1 : Math.sign(b.vy || -1)) * sp * 0.28; b.vx = Math.sign(b.vx || 1) * Math.sqrt(sp * sp - b.vy * b.vy); }
 
       steerBall(b, dt);
+      // Gravity Well Core attachment gently curves falling balls toward the paddle center
+      if (hasAtt('att_grav') && b.vy > 0 && b.y > PADDLE_Y - 220 && b.y < PADDLE_Y) {
+        b.vx += clamp(paddle.x - b.x, -120, 120) * 1.4 * attPower() * dt;
+      }
+      // Antigravity Tea Fever: balls subtly curve toward floating coins
+      if (feverOn() && G.feverFlavour === 'tea' && G.coins.length) {
+        const nc = G.coins[0];
+        if (nc && !nc.dead) { const dx = nc.x - b.x, dy = nc.y - b.y, d = Math.hypot(dx, dy) || 1; if (d < 160) { b.vx += (dx / d) * 260 * dt; b.vy += (dy / d) * 260 * dt; } }
+      }
       // the wind does not reach the paddle zone, so the aim stays fair
       if (G.wind && b.y < PADDLE_Y - 150) b.vx += G.wind * dt;
       // the lower portal pulls a ball that comes near, so that the way in is not a matter of luck
@@ -3523,29 +3729,46 @@
       for (let s = 0; s < steps && !b.dead; s++) {
         if (b.spin) { const c = Math.cos(b.spin * sdt), sn = Math.sin(b.spin * sdt), vx = b.vx; b.vx = vx * c - b.vy * sn; b.vy = vx * sn + b.vy * c; }
         b.x += b.vx * sdt; b.y += b.vy * sdt;
-        // walls
-        if (special('wrap')) {
-          if (b.x < -b.r) { b.x = W + b.r; b.trail = []; } else if (b.x > W + b.r) { b.x = -b.r; b.trail = []; }
+        // walls (Wormhole Rails relic makes side walls permanent glowing portals with phantom row lasers!)
+        if (special('wrap') || relic('wormhole')) {
+          if (b.x < -b.r) { b.x = W + b.r; b.trail = []; if (relic('wormhole')) wormholeLaser(b.y); }
+          else if (b.x > W + b.r) { b.x = -b.r; b.trail = []; if (relic('wormhole')) wormholeLaser(b.y); }
         } else {
-          if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); sfx.wall(); b.banks++; }
-          if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx); sfx.wall(); b.banks++; }
+          if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); sfx.wall(); b.banks++; if (feverOn() && G.feverFlavour === 'pinball') dropCoin(b.x + 8, b.y, 1, true); }
+          if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx); sfx.wall(); b.banks++; if (feverOn() && G.feverFlavour === 'pinball') dropCoin(b.x - 8, b.y, 1, true); }
         }
         if (b.y < HUD_H + b.r) { b.y = HUD_H + b.r; b.vy = Math.abs(b.vy); sfx.wall(); b.banks++; }
+        // Pinball Bumpers (relic or Pinball Fever)
+        const bumpers = G.pinBumpers.concat(G.feverBumpers || []);
+        for (const bp of bumpers) {
+          const dx = b.x - bp.x, dy = b.y - bp.y, d = Math.hypot(dx, dy);
+          if (d < bp.r + b.r && d > 0.01) {
+            const nx = dx / d, ny = dy / d;
+            b.x = bp.x + nx * (bp.r + b.r + 1); b.y = bp.y + ny * (bp.r + b.r + 1);
+            b.vx = nx * sp; b.vy = ny * sp; b.bumperBoost = 2.5; bp.flash = 0.25;
+            ring(bp.x, bp.y, 38, '#ff5ea8', 0.3, 3); sfx.ding(2); dropCoin(bp.x, bp.y, 1, true);
+          }
+        }
         // paddle (and its mirror image, with the Mirror Paddle relic)
         const P = b.vy > 0 && b.y + b.r >= PADDLE_Y && b.y - b.r <= PADDLE_Y + PADDLE_H ? paddles().find((p) => Math.abs(b.x - p.x) <= p.w / 2 + b.r) : null;
         if (P) {
-          const off = clamp((b.x - P.x) / (P.w / 2), -1, 1);
+          let off = clamp((b.x - P.x) / (P.w / 2), -1, 1);
+          // MK-III Parabolic Dish bends outer-edge bounces safely inward!
+          if (P === paddle && myChassis().id === 'mk3' && Math.abs(off) > 0.65) off *= 0.78;
           const a = off * BOUNCE_K + rand(-1, 1) * (G.autoBall === b ? AIM_SPREAD : 0.07);
           b.vx = Math.sin(a) * sp; b.vy = -Math.cos(a) * sp; b.y = PADDLE_Y - b.r;
           b.pierce = lv('pierce'); b.banks = 0; b.smash = b.whip = false;
-          // a hit on the sweet spot keeps the streak, and so does a ball that made a bullseye after its last bounce
+          // a hit on the sweet spot keeps the streak, and ghost paddles (mirror/latepaddle) NEVER break your streak!
           b.auto = G.autoBall === b;
-          const sweet = P === paddle && !b.auto && G.level >= FROM.sweet && Math.abs(b.x - sweetX()) <= 10;
-          if (!sweet) G.sweetN = 0;
-          if (!sweet && !b.bull) { G.combo = 0; A.streak(0); }
+          const sweetW = (10 + 3.5 * techLv('t_sweet')) * (myChassis().id === 'mk3' ? 1.25 : 1);
+          const sweet = P === paddle && !b.auto && G.level >= FROM.sweet && Math.abs(b.x - sweetX()) <= sweetW;
+          if (P === paddle) {
+            if (!sweet) G.sweetN = 0;
+            if (!sweet && !b.bull) { G.combo = 0; A.streak(0); }
+          }
           b.bull = false;
           sfx.paddle(); burst(b.x, PADDLE_Y, '#bff8ff', 4, 110);
-          if (P === paddle) { paddle.squish = 1; paddleSkill(b, sweet); } else if (relic('mirrorspin')) b.spin = clamp(-paddle.vx / 300, -2, 2);
+          if (P === paddle) { paddle.squish = 1; paddleSkill(b, sweet, off); } else if (relic('mirrorspin')) b.spin = clamp(-paddle.vx / 300, -2, 2);
           paddleBounce(b);
           if (G.fx.glue > 0 && P === paddle) { b.stuck = true; b.off = b.x - paddle.x; b.stuckT = 0; break; }
           continue;
@@ -3565,12 +3788,12 @@
           if (!relic('boomerang') || Math.random() > 0.35) { relicLoss(b); b.dead = true; grave(b); break; }
           b.y = HUD_H + b.r + 2; b.vy = Math.abs(b.vy); sfx.net(); say(b.x, HUD_H + 30, 'BOOMERANG!', '#6ee7ff', 0.9);
         }
-        // enemies, boss, slime
+        // enemies, boss, slime (freeze BEFORE damageFoe so Shatter triggers on 1-hit kills!)
         const dmgE = dmg;
         for (const f of G.foes) {
           if (f.dead || ghost(f) || !ballVsCircle(b, f.x, f.y, f.r + (f.type === 'blimp' ? BLIMP_PAD : 0))) continue;
           if (f.shell > 2 && b.smash) f.shell = 2;
-          if (f.hitCd <= 0) { damageFoe(f, dmgE * pinTouch(b, f), true); f.hitCd = 0.15; if (relic('frost')) f.frozenT = 2; }
+          if (f.hitCd <= 0) { G.lazy = 0; if (relic('frost')) f.frozenT = 2; damageFoe(f, dmgE * pinTouch(b, f), true); f.hitCd = 0.15; }
         }
         botVsBall(b);
         if (b.held) break;
@@ -3614,10 +3837,11 @@
           if (k.type === 'turtle') { shellHit(b, k, dmgB); fuse(b, dmg); break; }
           const wreck = capped('dmg') && hurtable(k) && !k.mimic && (dmgB * (b.smash ? 2 : 1) * (b.whip ? 2 : 1) * (G.fx.coffee > 0 ? 2 : 1) >= k.hp
             || (capped('glasses') && !b.auto && k.type === 'normal' && G.marks.some((q) => q.ref === k)));
-          const passes = k.type !== 'stone' && (hot || b.pierce > 0 || wreck);
+          const sawOrBoulder = relic('sawblade') || (feverOn() && G.feverFlavour === 'boulder' && k.hp <= dmgB * 1.6);
+          const passes = k.type !== 'stone' && (hot || b.pierce > 0 || wreck || sawOrBoulder);
           if (passes) {
             nowInside.add(k);
-            if (!hot && !wreck) b.pierce--;
+            if (!hot && !wreck && !sawOrBoulder) b.pierce--;
             hitBrick(k, ballHit(b, dmgB, k), true);
             fuse(b, dmg);
             continue;
@@ -3695,17 +3919,75 @@
   // Sweet spot: a bright mark that moves after each bounce. A hit on it rings, pays, and keeps the streak. Five in a row give a fireball.
   // Smash: a tap just before the bounce doubles the damage and adds pierce until the next bounce.
   const sweetX = () => paddle.x + G.sweet * paddle.w / 2;
-  function paddleSkill(b, sweet) {
+  function paddleSkill(b, sweet, off = 0) {
     if (b.studs && b.studs.length) bankStuds(b, sweet);
-    if (capped('width') && Math.abs(b.x - paddle.x) > (paddle.w / 2) * TIP_OFF) {
-      b.fireT = Math.max(b.fireT || 0, TIP_S); say(b.x, PADDLE_Y - 30, 'BOING!', '#ff9a3d', 0.7); sfx.pop(8);
+    const ap = attPower();
+    const isTip = Math.abs(b.x - paddle.x) > (paddle.w / 2) * TIP_OFF;
+    if ((capped('width') || hasAtt('att_spring')) && isTip) {
+      b.fireT = Math.max(b.fireT || 0, TIP_S * ap); say(b.x, PADDLE_Y - 30, 'BOING!', '#ff9a3d', 0.7); sfx.pop(8);
+    }
+    if (hasAtt('att_bumper') && isTip) {
+      b.bumperBoost = 3; ring(b.x, PADDLE_Y, 48, '#ff5ea8', 0.35, 4); dropCoin(b.x, PADDLE_Y - 16, 3, true);
+      say(b.x, PADDLE_Y - 36, 'BUMPER ×2!', '#ff5ea8', 0.8); sfx.ding(3);
+    }
+    if (hasAtt('att_prism') && off > 0.05 && anyTarget()) {
+      const bx = clamp(b.x, 12, W - 12);
+      G.lasers.push({ x: bx, y: PADDLE_Y - 4, w: 6, dmg: Math.max(2, Math.round(ballDmg() * 0.9 * ap)), t: 0.25, T: 0.25, c: '#ff7cf0', hit: new Set() });
+      sfx.laser();
+    }
+    if (hasAtt('att_furnace') && G.furnaceHot) {
+      G.furnaceHot = false; b.fireT = Math.max(b.fireT || 0, 4 * ap);
+      say(b.x, PADDLE_Y - 44, '🔥 FURNACE FIREBALL!', '#ffb02e', 0.9); sfx.boom(true);
     }
     if (sweet && capped('magnet') && G.coins.length) { G.lode = LODE_S; say(paddle.x, PADDLE_Y - 62, 'LODESTONE!', '#ffd84a', 0.9); }
     if (sweet) {
       botDing();
       const n = ++G.sweetN;
       G.dingBest = Math.max(G.dingBest, n);
-      if (n === 3) G.ding3++;
+      if (n === 3) {
+        G.ding3++;
+        // Tech Capstone: ARSENAL BARRAGE!
+        if (techLv('t_barrage') && !holstered() && anyTarget()) {
+          say(W / 2, PADDLE_Y - 76, '🎆 ARSENAL BARRAGE!', '#ff9a3d', 1.2, true); sfx.overdrive();
+          for (const g in GUNS) if (lv('gun_' + g) > 0) fireGun(g, lv('gun_' + g), paddle.x, PADDLE_Y - 6);
+        }
+      }
+      // Tech Capstone: HIVE MIND!
+      if (techLv('t_hive') && (G.drones.length || G.orbs.length) && anyTarget()) {
+        for (const d of G.drones.concat(G.orbs || [])) {
+          const tgt = nearestTarget(d.x || paddle.x, d.y || PADDLE_Y - 40);
+          if (tgt) {
+            const [tx, ty] = centerOf(tgt);
+            G.bolts.push({ pts: [[d.x || paddle.x, d.y || PADDLE_Y - 40], [tx, ty]], t: 0.22, T: 0.22, c: '#7cf2a8' });
+            hitTarget(tgt, Math.max(2, Math.round(ballDmg() * 0.8)));
+          }
+        }
+        sfx.laser();
+      }
+      // Attachment: Pip's Mortar!
+      if (hasAtt('att_mortar') && anyTarget()) {
+        const pin = G.marks && G.marks[0] && G.marks[0].ref && G.marks[0].ref.alive ? G.marks[0].ref : null;
+        const tgt = pin || pick(allTargets());
+        if (tgt) {
+          const [tx, ty] = centerOf(tgt);
+          after(0.18, () => explode(tx, ty, 44, Math.max(2, Math.round(ballDmg() * 1.1 * ap)), '#ff9a3d', true));
+          say(paddle.x + paddle.w / 2 - 10, PADDLE_Y - 24, '💣 MORTAR!', '#ff9a3d', 0.65); sfx.rocket();
+        }
+      }
+      // Ball Career Arc: Chairman spawns a Memo mini-ball on sweet-spot!
+      if ((b.career || 0) >= 3 && G.balls.length < MAX_BALLS && !pact('only')) {
+        const nb = makeBall(b.x, PADDLE_Y - b.r - 4, rand(-160, 160), -ballSpeed());
+        nb.baby = 5; nb.fireT = 2; G.balls.push(nb);
+        say(b.x, PADDLE_Y - 54, '📄 MEMO SENT!', '#ffe680', 0.8);
+      }
+      // Relic: Chaos Dice!
+      if (relic('chaosdice')) {
+        const roll = (Math.random() * 4) | 0;
+        if (roll === 0) { stormStrike(); stormStrike(); say(b.x, PADDLE_Y - 58, '🎲 CHAOS ZAP!', '#fff27a', 0.8); }
+        else if (roll === 1) { dropCoin(b.x, PADDLE_Y - 26, 5, true); say(b.x, PADDLE_Y - 58, '🎲 COIN SHOWER!', '#ffd84a', 0.8); }
+        else if (roll === 2) { b.fireT = Math.max(b.fireT || 0, 3); say(b.x, PADDLE_Y - 58, '🎲 FIRE PULSE!', '#ff6b3d', 0.8); }
+        else { setFx('mega', 3); say(b.x, PADDLE_Y - 58, '🎲 MEGA PULSE!', '#ff7ad9', 0.8); }
+      }
       if (setById('juggler')) b.pierce++;
       buzz(n >= 5 ? [15, 30, 40] : 6 + n * 4);
       sfx.ding(n); ring(b.x, PADDLE_Y, 30 + n * 8, '#fff27a', 0.35); dropCoin(b.x, PADDLE_Y - 24, n, true);
@@ -3713,13 +3995,26 @@
       if (n >= 5) { G.sweetN = 0; sticker('perfect'); setFx('fire', 3); flashScreen('#fff27a', 0.2); sfx.cheer(3); }
     }
     G.sweet = rand(-0.7, 0.7);
-    if (G.level >= FROM.smash && G.time - G.tapT < 0.2) {
-      G.tapT = -9; b.smash = true; b.pierce += 3; G.smashes++; rattle(b.x);
+    const smashWin = myChassis().id === 'mk4' ? 0.34 : 0.2;
+    if ((G.level >= FROM.smash || myChassis().id === 'mk4') && G.time - G.tapT < smashWin) {
+      G.tapT = -9; b.smash = true; b.pierce += myChassis().id === 'mk4' ? 5 : 3; G.smashes++; rattle(b.x);
+      if (myChassis().id === 'mk4') { paddle.kick = 1; b.vy *= 1.25; sfx.flip(); }
+      // Tech: Shockwave Smash!
+      if (techLv('t_smash')) {
+        const sdmg = Math.max(2, Math.round(ballDmg() * (techLv('t_smash') >= 2 ? 1.8 : 1.0)));
+        ring(b.x, PADDLE_Y - 20, 140, '#5ef0ff', 0.4, 4);
+        for (const k of G.bricks) if (hurtable(k) && Math.abs(k.x + k.w / 2 - b.x) < 60 + (PADDLE_Y - k.y) * 0.22) hitBrick(k, sdmg, false);
+      }
       buzz(35); G.hitstop = Math.max(G.hitstop, 0.05);
-      say(b.x, PADDLE_Y - 46, 'SMASH!', '#ff9a3d', 0.8, true); ring(b.x, PADDLE_Y, 70, '#ff9a3d', 0.3, 4); sfx.whack(); shake(5);
+      say(b.x, PADDLE_Y - 46, myChassis().id === 'mk4' ? 'SUPER FLIP!' : 'SMASH!', '#ff9a3d', 0.8, true); ring(b.x, PADDLE_Y, 70, '#ff9a3d', 0.3, 4); sfx.whack(); shake(5);
     }
     if (relic('spin')) b.spin = clamp(paddle.vx / 300, -2, 2);
     b.eep = false;
+    // Tech: Kinetic Ignite!
+    if (techLv('t_whip') && !G.drove && Math.abs(paddle.vx) > WHIP_V * 0.75) {
+      b.fireT = Math.max(b.fireT || 0, 2.5 + techLv('t_whip') * 0.8);
+      say(b.x, PADDLE_Y - 56, '💨 IGNITE!', '#ff9a3d', 0.7);
+    }
     if (!(relic('whip') && !G.drove && Math.abs(paddle.vx) > WHIP_V)) G.whipN = 0;
     else {
       G.whipN = Math.min(5, (G.whipN || 0) + 1);
@@ -3749,6 +4044,16 @@
   }
   function ballHit(b, dmg, k) {
     G.lastHit = k; b.hits++;
+    // The Ball Grows Up (Gerald's Career Arc)
+    const nextRank = TECH.BALL_RANKS.reduce((acc, r, idx) => (b.hits >= r.hits ? idx : acc), 0);
+    if (nextRank > (b.career || 0)) {
+      b.career = nextRank;
+      const rk = TECH.BALL_RANKS[nextRank];
+      say(clamp(b.x, 90, W - 90), b.y - 26, `${rk.icon} ${b.name || 'Ball'}: ${rk.title}!`, rk.color, 1.4, true);
+      sfx.promote(); ring(b.x, b.y, 46, rk.color, 0.4, 3);
+      heckle('ballPromote');
+    }
+    if ((b.career || 0) >= 2 && b.hits % 5 === 0 && k) dropCoin(k.x + k.w / 2, k.y + k.h / 2, 1, true);
     if (b.charged && k) {
       b.charged = false; dmg *= SHUFFLE_K;
       dropCoin(k.x + k.w / 2, k.y + k.h, 2, true); say(clamp(b.x, 60, W - 60), b.y - 18, `×${SHUFFLE_K}!`, '#ffd23f', 0.8, true);
@@ -3758,20 +4063,25 @@
     botBallHit(k);
     if (k) { G.lazy = 0; b.slips = 0; }
     if (k && k.static > G.time) staticPop(k);
-    const m = relicHit(b, k) * (k ? keen(b) : 1) * (1 + BARN_K * (b.studs ? b.studs.length : 0)) * (b.smash ? 2 : 1) * (b.whip ? 2 : 1) * (G.fx.coffee > 0 ? 2 : 1) * (1 + (relic('bank') ? Math.min(b.banks, 3) : 0)) * pinTouch(b, k);
-    if (k && b.banks > 0 && relic('rebound')) popNeighbour(k, dmg);
+    // Disco Fever: hitting a brick near the downbeat triggers a 2.5x shatter wave!
+    let discoMul = 1;
+    if (k && feverOn() && G.feverFlavour === 'disco' && A.beat() > 0.55) {
+      discoMul = 2.2; ring(k.x + k.w / 2, k.y + k.h / 2, 54, '#c48bff', 0.3, 3);
+      say(k.x + k.w / 2, k.y - 8, '🪩 ON BEAT!', '#c48bff', 0.65);
+    }
+    const bankMul = 1 + (relic('bank') ? Math.min(b.banks, 3) : 0) + (techLv('t_ricochet') ? Math.min(b.banks, 3) * 0.3 * techLv('t_ricochet') : 0);
+    const m = relicHit(b, k) * (k ? keen(b) : 1) * (1 + BARN_K * (b.studs ? b.studs.length : 0)) * (b.smash ? 2 : 1) * (b.whip ? 2 : 1) * (G.fx.coffee > 0 ? 2 : 1) * bankMul * discoMul * pinTouch(b, k);
+    if (k && b.banks > 0 && relic('rebound')) popNeighbour(k, Math.round(dmg * m));
     b.banks = 0;
     if (b.chicken) { sfx.squawk((G.combo / 5) | 0); burst(b.x, b.y, '#ffffff', 2, 90); }
     return dmg * m;
   }
   const HYDRA_MAX = 5, APPLE_G = 170;
-  // WRITTEN WARNING: G.lazy counts the paddle bounces since a ball last touched a brick. A single ball gets a
-  // written warning at each of WARN_AT, and at FIRE_AT it is let go: The New One drops in from the top and its
-  // first KEEN_HITS brick hits deal double damage. Not on boss levels and not in bonus rounds.
+  // WRITTEN WARNING: G.lazy counts the paddle bounces since a ball last touched a brick.
   const WARN_AT = [4, 6], FIRE_AT = 8, KEEN_HITS = 6;
   function warnBall(b) {
-    G.lazy++;
     if (G.boss || G.safari || run.level < 6 || G.balls.length !== 1 || G.fx.glue > 0 || destructibleLeft() === 0) return;
+    G.lazy++;
     const who = (b.name || 'Ball').replace(/^(Pvt\.|Sgt\.|Sir|Lord) /, '');
     if (WARN_AT.includes(G.lazy)) {
       b.slips = (b.slips || 0) + 1; sfx.taunt();
@@ -3779,9 +4089,9 @@
     } else if (G.lazy >= FIRE_AT) {
       say(W / 2, PADDLE_Y - 70, `${who} was let go. Meet The New One!`, '#ffd23f', 1.8, true);
       poof(b.x, b.y, '#ffffff'); sfx.teleport();
-      const s = Math.hypot(b.vx, b.vy), a = rand(-0.4, 0.4);
-      b.x = W / 2; b.y = HUD_H + 24; b.vx = Math.sin(a) * s; b.vy = Math.cos(a) * s;
-      b.name = 'The New One'; b.hits = 0; b.rank = 0; b.slips = 0; b.keen = KEEN_HITS; G.lazy = 0;
+      const s = Math.hypot(b.vx, b.vy), a = rand(-0.35, 0.35);
+      b.x = paddle.x; b.y = PADDLE_Y - b.r - 4; b.vx = Math.sin(a) * s; b.vy = -Math.cos(a) * s;
+      b.name = 'The New One'; b.slips = 0; b.keen = KEEN_HITS; G.lazy = 0;
     }
   }
   const keen = (b) => (b.keen > 0 ? (b.keen--, 2) : 1);
@@ -3792,18 +4102,41 @@
       ctx.restore();
     }
   }
-  // relics that trigger on a paddle bounce
+  // relics, tech & attachments that trigger on a paddle bounce
   function paddleBounce(b) {
     G.paddleHits++; G.dry++; G.lastBounceT = G.time;
     warnBall(b);
     if (G.fx.quake > 0) { for (const c of G.coins) hop(c); shake(4); sfx.stone(); }
     if (b.potato) b.potato.n = Math.min(POTATO_MAX, b.potato.n + 1);
     if (lv('d_parrot') && !holstered() && G.paddleHits % PARROT_EVERY === 0) parrotPeck();
-    for (const g in GUNS) if (G.reload[g] > 0) G.reload[g] = Math.max(0.01, G.reload[g] - RELOAD_HIT * (pact('espresso') ? 2 : 1));
+    const relMul = (pact('espresso') ? 2 : 1) * (1 + 0.45 * techLv('t_reload'));
+    for (const g in GUNS) if (G.reload[g] > 0) G.reload[g] = Math.max(0.01, G.reload[g] - RELOAD_HIT * relMul);
+    if (techLv('t_botbuff')) G.botSurge = 2.5;
     botBounce(b);
     if (thunderhead()) for (let i = 0; i < 3; i++) after(0.05 + i * 0.12, cloudStrike);
     if (lv('gun_scatter') >= ULTRA_LV && !holstered() && !G.safari && G.paddleHits % 5 === 0 && anyTarget()) paddleSneeze();
-    if (relic('hydra') && G.balls.length < HYDRA_MAX && Math.random() < 0.15) splitBall(b.x, b.y, b.vx, b.vy);
+    // Attachment: Saw-Launcher Clamp (left mount)
+    if (hasAtt('att_saw') && G.paddleHits % 3 === 0 && anyTarget()) {
+      const sx = clamp(paddle.x - paddle.w / 2 + 8, 12, W - 12);
+      G.shots.push({ x: sx, y: PADDLE_Y - 8, vx: rand(-35, 35), vy: -420, dmg: Math.max(2, Math.round(ballDmg() * 0.9 * attPower())), k: 'saw', r: 9, spin: 0, pierce: 3 });
+      sfx.saw();
+    }
+    // Tech Capstone: HYPER PADDLE!
+    if (techLv('t_hyper') && G.paddleHits % 5 === 0) {
+      ring(paddle.x, PADDLE_Y, 160, '#ffe680', 0.45, 4); sfx.overdrive();
+      say(paddle.x, PADDLE_Y - 52, '🌟 HYPER PADDLE!', '#ffe680', 1, true);
+      if (G.balls.length < MAX_BALLS && !pact('only')) {
+        const nb = makeBall(paddle.x, PADDLE_Y - 12, rand(-180, 180), -ballSpeed());
+        nb.baby = 6; nb.fireT = 4; G.balls.push(nb);
+      }
+    }
+    // Relic: Singularity Core!
+    if (relic('singularity') && G.paddleHits % (relicUp('singularity') ? 4 : 5) === 0) {
+      G.well = { x: W / 2 + rand(-70, 70), y: 310 + rand(-40, 40), t: 4.5, T: 4.5 };
+      ring(G.well.x, G.well.y, 90, '#c08cff', 0.5, 4); sfx.teleport();
+      say(G.well.x, G.well.y - 36, '🕳️ SINGULARITY!', '#c08cff', 1.1, true);
+    }
+    if (relic('hydra') && G.balls.length < HYDRA_MAX && Math.random() < (relicUp('hydra') ? 0.25 : 0.15)) splitBall(b.x, b.y, b.vx, b.vy);
     if (relic('tectonic') && G.paddleHits % 4 === 0) tectonic(b.x);
     if (relic('aftershock') && G.paddleHits % 4 === 0 && anyTarget()) {
       G.shots.push({ x: b.x, y: PADDLE_Y - 4, vx: 0, vy: -380, dmg: gunDmg(3), k: 'rocket', rad: 52 }); sfx.rocket();
@@ -3821,7 +4154,175 @@
     say(side < 0 ? 50 : W - 50, PADDLE_Y - 40, 'THUMP!', '#ffd6a0', 0.8, true);
     for (let i = 0; i < 10; i++) addPart({ k: 'spark', x: x - side * rand(2, 10), y: rand(HUD_H + 20, PADDLE_Y), vx: -side * rand(30, 120), vy: rand(40, 160), t: 0.5, T: 0.5, c: '#ffd6a0', s: rand(2, 4) });
     for (const k of hit) { if (hurtable(k)) hitBrick(k, Math.max(1, Math.round(power())), false); else shakeCoins(k); }
+    // Attachment: Bank Mortimer's Tip Jar safely on Wall Thump!
+    if (hasAtt('att_jar') && G.jar && G.jar.coins > 0) bankTipJar();
+    // Attachment: Afterburner Thruster launches 2 scorching fireballs up the walls!
+    if (hasAtt('att_burn')) {
+      const dmg = Math.max(2, Math.round(ballDmg() * 1.4 * attPower()));
+      for (const bx of [26, W - 26]) G.shots.push({ x: bx, y: PADDLE_Y - 6, vx: 0, vy: -520, dmg, k: 'rocket', rad: 44 });
+      say(W / 2, PADDLE_Y - 58, '🔥 AFTERBURNER!', '#ff6b3d', 0.9, true); sfx.rocket();
+    }
     if (hit.length) heckle('thump', 'Hit the wall again. The coins liked it.');
+  }
+  function bankTipJar() {
+    if (!G || !G.jar || G.jar.coins <= 0) return;
+    const mult = G.jar.coins >= 12 ? 3 : G.jar.coins >= 6 ? 2 : 1.5;
+    const pay = Math.round(G.jar.coins * mult * attPower());
+    run.coins += pay; G.levelCoins += pay; run.stats.coins += pay;
+    G.jar.coins = 0; sfx.jackpot();
+    say(clamp(paddle.x - paddle.w / 2, 70, W - 70), PADDLE_Y - 46, `🏺 JAR BANKED +${pay} (×${mult})!`, '#ffe680', 1.3, true);
+    heckle('jarBank');
+  }
+  function shatterTipJar() {
+    if (!G || !G.jar || G.jar.coins <= 0) return;
+    const keep = Math.floor(G.jar.coins * 0.5);
+    if (keep > 0) { run.coins += keep; G.levelCoins += keep; }
+    G.jar.coins = 0; G.jar.broken = true; sfx.glassBreak(); shake(6);
+    burst(paddle.x - paddle.w / 2 + 8, PADDLE_Y, '#d6fbff', 14, 180);
+    say(clamp(paddle.x, 80, W - 80), PADDLE_Y - 46, '🏺 JAR SHATTERED!', '#ff6b8b', 1.2, true);
+    heckle('jarBreak');
+  }
+  function wormholeLaser(y) {
+    G.beams.push({ y, t: 0.28 }); sfx.laser();
+    const dmg = Math.max(1, Math.round(ballDmg() * (relicUp('wormhole') ? 1.0 : 0.65)));
+    for (const o of G.bricks) if (hurtable(o) && y >= o.y - 8 && y <= o.y + o.h + 8) hitBrick(o, dmg, false);
+    for (const f of G.foes) if (!f.dead && !gunProof(f) && Math.abs(f.y - y) < f.r + 10) damageFoe(f, dmg);
+    if (relic('blackstar')) {
+      for (const c of G.coins) if (!c.dead && Math.abs(c.y - y) < 80) { c.vx += (W / 2 - c.x) * 3; c.vy -= 120; }
+    }
+  }
+  function startBola() {
+    if (pact('only') || G.balls.length === 0) return;
+    if (G.balls.length === 1) {
+      const a = G.balls[0];
+      const nb = makeBall(clamp(a.x + 40, 20, W - 20), Math.min(a.y, PADDLE_Y - 60), -a.vx || 180, -Math.abs(a.vy || ballSpeed()));
+      nb.pierce = lv('pierce'); G.balls.push(nb);
+    }
+    const live = G.balls.filter((b) => !b.dead && !b.stuck);
+    if (live.length < 2) return;
+    G.bola = { a: live[0], b: live[1], t: 10, len: 105, saved: false, cd: 0 };
+    sfx.bolaWhip(); say(W / 2, H * 0.42, '🪢 THE BOLA!', '#5ef0ff', 1.3, true);
+  }
+  function updateOverclocked(dt) {
+    if (G.botSurge > 0) G.botSurge -= dt;
+    // MK-V Dreadnought regenerating shield every 18s
+    if (myChassis().id === 'mk5' && G.started && G.clearT < 0 && !(G.shield > 0)) {
+      if ((G.dreadShieldT += dt) >= 18) { G.dreadShieldT = 0; G.shield = 1; ring(paddle.x, PADDLE_Y, 64, '#7cf2a8', 0.4, 3); say(paddle.x, PADDLE_Y - 30, '🛡️ SHIELD READY', '#7cf2a8', 0.9); sfx.pu(); }
+    }
+    // Tesla Pylon (right mount): fast paddle motion charges it -> zaps 2 targets!
+    if (hasAtt('att_tesla') && G.started && G.clearT < 0 && anyTarget()) {
+      if (Math.abs(paddle.vx) > 360) G.tesla = Math.min(1, G.tesla + dt * 0.7 * attPower());
+      if (G.tesla >= 1) {
+        G.tesla = 0; sfx.tesla();
+        const px = paddle.x + paddle.w / 2 - 6, py = PADDLE_Y - 6;
+        const tgts = allTargets().sort((a, b) => Math.hypot(centerOf(a)[0] - px, centerOf(a)[1] - py) - Math.hypot(centerOf(b)[0] - px, centerOf(b)[1] - py)).slice(0, 2);
+        for (const o of tgts) {
+          const [tx, ty] = centerOf(o);
+          G.bolts.push({ pts: [[px, py], [(px + tx) / 2 + rand(-18, 18), (py + ty) / 2], [tx, ty]], t: 0.25, T: 0.25, c: '#9ab8ff' });
+          hitTarget(o, Math.max(2, Math.round(ballDmg() * 1.1 * attPower())));
+        }
+      }
+    }
+    // Cryo Emitter (left mount) & Plasma Blades (tips) vs enemy shots
+    if (G.eshots && G.eshots.length) {
+      for (const e of G.eshots) {
+        if (e.dead) continue;
+        if (hasAtt('att_cryo') && e.x < paddle.x && e.y > PADDLE_Y - 190 && e.y < PADDLE_Y) { e.vy *= Math.max(0.92, 1 - 1.5 * dt); }
+        if (hasAtt('att_blades') && Math.abs(e.y - PADDLE_Y) < 16 && Math.abs(e.x - paddle.x) <= paddle.w / 2 + 12 && Math.abs(e.x - paddle.x) >= paddle.w / 2 - 22) {
+          e.dead = true; burst(e.x, e.y, '#5ef0ff', 8, 150); sfx.saw(); say(e.x, e.y - 12, 'SLICED!', '#5ef0ff', 0.6);
+        }
+      }
+    }
+    // Singularity Well (Mythic relic)
+    if (G.well) {
+      G.well.t -= dt;
+      if (G.well.t <= 0) { G.well = null; }
+      else {
+        const wx = G.well.x, wy = G.well.y;
+        for (const b of G.balls) {
+          if (b.dead || b.stuck) continue;
+          const dx = wx - b.x, dy = wy - b.y, d = Math.hypot(dx, dy);
+          if (d < 150 && d > 12) { b.vx += (dx / d) * 650 * dt; b.vy += (dy / d) * 650 * dt; b.slingshot = 1.6; }
+        }
+        for (const c of G.coins) {
+          if (c.dead) continue;
+          const dx = wx - c.x, dy = wy - c.y, d = Math.hypot(dx, dy);
+          if (d < 160 && d > 8) { c.vx += (dx / d) * 420 * dt; c.vy += (dy / d) * 420 * dt; c.on = null; }
+        }
+      }
+    }
+    // Pinball bumpers flash decay
+    for (const bp of (G.pinBumpers || []).concat(G.feverBumpers || [])) if (bp.flash > 0) bp.flash -= dt;
+    // Arc Tether (Mythic relic) & Bola Rig
+    if (relic('bola_rel') && G.started && G.clearT < 0 && !G.bola && (G.bolaT -= dt) <= 0) { G.bolaT = 14; startBola(); }
+    if (G.bola) {
+      const bo = G.bola; bo.t -= dt; bo.cd -= dt;
+      if (bo.t <= 0 || bo.a.dead || bo.b.dead) { G.bola = null; }
+      else {
+        const dx = bo.b.x - bo.a.x, dy = bo.b.y - bo.a.y, d = Math.hypot(dx, dy) || 1;
+        if (d > bo.len) {
+          const pull = (d - bo.len) * 6 * dt, nx = dx / d, ny = dy / d;
+          bo.a.vx += nx * pull * 30; bo.a.vy += ny * pull * 30;
+          bo.b.vx -= nx * pull * 30; bo.b.vy -= ny * pull * 30;
+        }
+        if (bo.cd <= 0) {
+          bo.cd = 0.14;
+          sliceSegment(bo.a.x, bo.a.y, bo.b.x, bo.b.y, Math.max(1, Math.round(ballDmg() * 0.7)), true);
+        }
+      }
+    }
+    if (relic('tether') && G.balls.length >= 2) {
+      G.tetherCd = (G.tetherCd || 0) - dt;
+      if (G.tetherCd <= 0) {
+        G.tetherCd = relic('sawchain') ? 0.11 : 0.2;
+        const live = G.balls.filter((b) => !b.dead && !b.stuck);
+        if (live.length >= 2) {
+          let bestA = live[0], bestB = live[1], bd = Infinity;
+          for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+            const d = Math.hypot(live[i].x - live[j].x, live[i].y - live[j].y);
+            if (d < bd) { bd = d; bestA = live[i]; bestB = live[j]; }
+          }
+          if (bd < 260) {
+            G.tetherPair = [bestA, bestB];
+            sliceSegment(bestA.x, bestA.y, bestB.x, bestB.y, Math.max(1, Math.round(ballDmg() * (relic('sawchain') ? 1.1 : 0.75))), false, relic('sawchain'));
+          } else G.tetherPair = null;
+        }
+      }
+    } else G.tetherPair = null;
+    // Tech: Capsule Mini-Drone Orbs
+    if (G.orbs && G.orbs.length) {
+      for (const o of G.orbs) {
+        o.t -= dt; o.a += dt * 3.2; o.cd -= dt;
+        o.x = paddle.x + Math.cos(o.a) * 58; o.y = PADDLE_Y - 38 + Math.sin(o.a) * 18;
+        if (o.cd <= 0 && anyTarget()) {
+          o.cd = 0.65 / overclock();
+          const tgt = nearestTarget(o.x, o.y);
+          if (tgt) { const [tx, ty] = centerOf(tgt); G.bolts.push({ pts: [[o.x, o.y], [tx, ty]], t: 0.16, T: 0.16, c: '#7cf2a8' }); hitTarget(tgt, gunDmg(1)); }
+        }
+      }
+      G.orbs = G.orbs.filter((o) => o.t > 0);
+    }
+    // Antigravity Tea Fever: coins float upward & bounce gently
+    if (feverOn() && G.feverFlavour === 'tea') {
+      for (const c of G.coins) {
+        if (c.dead) continue;
+        c.on = null; c.vy -= 420 * dt;
+        if (c.y < HUD_H + 18) { c.y = HUD_H + 18; c.vy = Math.abs(c.vy) * 0.6 + 60; }
+      }
+    }
+  }
+  function sliceSegment(x1, y1, x2, y2, dmg, scoopCoins = false, dropBonus = false) {
+    const segDist = (px, py) => {
+      const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy || 1;
+      const t = clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1);
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+    for (const k of G.bricks) if (hurtable(k) && segDist(k.x + k.w / 2, k.y + k.h / 2) < 18) {
+      hitBrick(k, dmg, false);
+      if (dropBonus && Math.random() < 0.25) dropCoin(k.x + k.w / 2, k.y + k.h / 2, 1, true);
+    }
+    for (const f of G.foes) if (!f.dead && !gunProof(f) && segDist(f.x, f.y) < f.r + 8) damageFoe(f, dmg);
+    if (scoopCoins) for (const c of G.coins) if (!c.dead && segDist(c.x, c.y) < 18) { c.dead = true; collectCoin(c); }
   }
   // Tectonic: the bricks in a cone above x crack with half the ball damage.
   const CONE_W = 22, CONE_K = 0.2;
@@ -3918,7 +4419,7 @@
     if (b.vy > 0 && !(roofed && b.y < best.y)) return;
     let tx = best.x + best.w / 2, ty = best.y + best.h / 2;
     // to a turtle: past its side while below it, then down onto its shell
-    if (best.type === 'turtle') { ty = best.y - BH; if (b.y > best.y + best.h) tx = b.x < tx ? best.x - BW / 2 : best.x + best.w + BW / 2; }
+    if (best.type === 'turtle') { ty = best.y - BH; if (b.y > best.y + best.h) tx = best.col === 0 ? best.x + best.w + BW / 2 : best.col === COLS - 1 ? best.x - BW / 2 : b.x < tx ? best.x - BW / 2 : best.x + best.w + BW / 2; }
     const want = Math.atan2(ty - b.y, tx - b.x), cur = Math.atan2(b.vy, b.vx);
     let diff = want - cur; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
     const a = cur + clamp(diff, -1.4 * dt, 1.4 * dt), sp = Math.hypot(b.vx, b.vy);
@@ -3926,7 +4427,7 @@
   }
 
   // ---------- guns ----------
-  function overclock() { return 1 + 0.25 * lv('d_over'); }
+  function overclock() { return (1 + 0.25 * lv('d_over') + 0.25 * techLv('t_dock')) * (G && G.botSurge > 0 ? (techLv('t_botbuff') >= 2 ? 3 : 2) : 1); }
   function brickAbove(x, slack = 0) {
     for (const k of G.bricks) if (hurtable(k) && x >= k.x - slack && x <= k.x + k.w + slack) return true;
     for (const f of G.foes) if (!gunProof(f) && Math.abs(f.x - x) <= f.r + slack) return true;
@@ -3952,7 +4453,7 @@
 
   const power = () => (1 + 0.1 * lv('power')) * (1 + 0.25 * lv('edge'));
   // Base damage, scaled by the gun level (30% per level), Hardened Rounds (35% per level) and Overcharge.
-  const gunDmg = (d, gl = 1) => Math.max(1, Math.round(d * (1 + 0.3 * (gl - 1)) * (1 + 0.35 * lv('rounds')) * power() * (pact('glass') ? 1.5 : 1)));
+  const gunDmg = (d, gl = 1) => Math.max(1, Math.round(d * (1 + 0.3 * (gl - 1)) * (1 + 0.35 * lv('rounds')) * power() * (pact('glass') ? 1.5 : 1) * (techLv('t_combo') ? 1.25 : 1)));
   const clipSize = (g) => Math.max(1, Math.round(GUNS[g].clip * (1 + 0.25 * lv('belt'))));
   const reloadTime = (g) => GUNS[g].reload * Math.pow(RELOAD_CUT, lv('belt'));
   const overdrive = () => G.fx.over > 0;
@@ -4208,13 +4709,19 @@
       if (lv('echo') && ++G.echoN % (ECHO_BASE - lv('echo')) === 0) {
         after(0.14, () => { if (G.clearT < 0 && fireGun(g, l, paddle.x, PADDLE_Y - 4)) ring(paddle.x, PADDLE_Y, 26, GUNS[g].color, 0.25, 2); });
       }
+      // Tech: Overbarrel — chance to fire a bonus double-barrel round
+      if (techLv('t_twin') && Math.random() < techLv('t_twin') * 0.2) {
+        after(0.08, () => { if (G.clearT < 0) fireGun(g, l, paddle.x, PADDLE_Y - 4); });
+      }
       paddle.squish = Math.max(paddle.squish, RECOIL[g]);
       burst(px, py, GUNS[g].color, 3, 90); ring(px, py - 2, 10, GUNS[g].color, 0.12, 2);
     }
   }
   // Fires gun g at level l. Returns false when there is nothing to shoot at.
   function fireGun(g, l, px, py) {
-    const dmg = gunDmg(GUNS[g].dmg, l);
+    const smart = techLv('t_homing') && G.clip[g] <= techLv('t_homing') + 1;
+    const dmg = Math.round(gunDmg(GUNS[g].dmg, l) * (smart ? 1 + 0.4 * techLv('t_homing') : 1));
+    if (smart) burst(px, py - 6, '#ffe680', 4, 120);
     if (g === 'blaster') {
       const xl = px - paddle.w / 2 + 6, xr = px + paddle.w / 2 - 6;
       if (!(brickAbove(xl) || brickAbove(xr) || (l >= 3 && brickAbove(px)))) return false;
@@ -4886,7 +5393,7 @@
       else if (onPaddle(c.x, c.y, 8)) {
         c.dead = true;
         if (c.sat && lv('rake')) { const raw = c.val * (1 + RAKE_K * lv('rake')); c.val = Math.floor(raw) + (Math.random() < raw % 1 ? 1 : 0); }
-        if (c.run && G.fx.stampede > 0) c.val *= 2;
+        if (G.fx.stampede > 0) c.val *= 2;
         collectCoin(c);
       } else if (c.y > bottom() + 10) {
         // a coin that falls past the paddle is lost
@@ -5229,6 +5736,7 @@
   function hurtPaddle(x, color = '#9cff57') {
     if (G.shield > 0) { G.shield--; burst(x, PADDLE_Y, '#6ee7ff', 12, 160); sfx.net(); say(x, PADDLE_Y - 20, 'Blocked!', '#6ee7ff', 0.8); return false; }
     G.stun = 1.5; pip('pipStun'); burst(x, PADDLE_Y, color, 14, 160); sfx.stun(); shake(5); buzz(30);
+    if (hasAtt('att_jar') && G.jar && G.jar.coins > 0) shatterTipJar();
     return true;
   }
   // A laser column: a warning first, then the beam. It stuns the paddle if the paddle stays in it.
@@ -5785,7 +6293,29 @@
     if (B.talk && (B.talk.t -= dt) <= 0) B.talk = null;
     if (B.hat && (B.hat.t -= dt) <= 0) { poof(B.hat.x, B.hat.y - 12, '#d4a5ff'); B.hat = null; }
     if (B.dead || G.fx.freeze > 0) return;
-    const fast = 1 + 0.25 * (B.phase - 1), live = G.started && G.clearT < 0;
+    const live = G.started && G.clearT < 0;
+    // Spike the Boss's Tea sabotage effects!
+    if (G.bossTea && live) {
+      const tea = G.bossTea;
+      if (tea.id === 'decaf') {
+        dt *= 0.7;
+        if (tea.yawn > 0) { tea.yawn -= dt; return; }
+        if ((tea.t -= dt) <= 0) { tea.t = 6.5; tea.yawn = 2.0; bossSay('Zzz... *YAWN*'); say(B.x, B.y - 12, '💤 DECAF YAWN!', '#9ab8ff', 1.3); }
+      } else if (tea.id === 'pepper') {
+        if ((tea.t -= dt) <= 0) {
+          tea.t = 5.0; bossSay('ACHOOO!! 🔥'); sfx.boom(true); shake(5);
+          ring(B.x, B.y + B.h, 110, '#ff6b3d', 0.4, 3);
+          const near = G.bricks.filter(hurtable).slice(0, 4);
+          for (const k of near) hitBrick(k, Math.max(2, Math.round(ballDmg() * 2)), false);
+        }
+      } else if (tea.id === 'sherbet') {
+        if ((tea.t -= dt) <= 0) {
+          tea.t = 5.5; bossSay('*HIC!* My coins!'); sfx.teaSip();
+          for (let i = 0; i < 4; i++) dropCoin(B.x + rand(-40, 40), B.y + B.h + 8, 2, true);
+        }
+      }
+    }
+    const fast = 1 + 0.25 * (B.phase - 1);
     B.t += dt * fast;
     BOSS_AI[B.kind](B, dt, live, fast);
     if (live && (B.talkT -= dt) <= 0) { B.talkT = rand(7, 11); bossSay(pick(BOSSES[B.kind].says)); }
@@ -5957,8 +6487,10 @@
     const speed = (timed || pact('speedrun')) && !pact('ice') ? Math.round(clear * clamp(1 - G.clock / G.par, 0, 1) * (pact('speedrun') ? SPEEDRUN_K : 1)) : 0;
     const starPay = Math.round(stars * (3 + lvl) * levelVal() * sal);
     const heatBonus = Math.round((clear + speed + starPay) * (heatPay() - 1));
-    // a level that ends after the clock pays no bonus
-    const pay = late ? { bonus: 0, speed: 0, starBonus: 0, heatBonus: 0 } : { bonus: clear, speed, starBonus: starPay, heatBonus };
+    // Bank Mortimer's Tip Jar automatically on level clear!
+    if (hasAtt('att_jar') && G.jar && G.jar.coins > 0) bankTipJar();
+    // Softened overtime cliff: still pays 50% of clear bonus & keeps Piggy Bank interest!
+    const pay = late ? { bonus: Math.round(clear * 0.5), speed: 0, starBonus: 0, heatBonus: 0 } : { bonus: clear, speed, starBonus: starPay, heatBonus };
     run.coins += pay.bonus + pay.speed + pay.starBonus + pay.heatBonus;
     // Mortimer's Mortgage: a share of the level pay goes to the debt
     let mortgage = 0, debtPaid = false;
@@ -5967,7 +6499,7 @@
       run.debt += mortgage; run.coins += mortgage; debtPaid = run.debt <= 0;
     }
     const pl = lv('piggy');
-    const interest = pl && !late ? Math.min(Math.floor(run.coins * 0.05 * pl), piggyCap() * pl) : 0;
+    const interest = pl ? Math.min(Math.floor(run.coins * 0.05 * pl), piggyCap() * pl) : 0;
     const bonds = bondPay(lv('bonds'));
     const betWon = run.bet && !late && G.clock <= G.par / 2 ? Math.round(run.bet * BET_PAYS) : 0;
     const dare = run.dare ? DARES[run.dare].text : '', darePay = run.dare && DARES[run.dare].done() ? betStake() : 0;
@@ -5981,6 +6513,7 @@
     if (boyQuit) run.up.ballboy = 0; else run.coins -= wage;
     if (pact('notake') && G.def.boss && run.lives < maxLives()) run.lives++;
     const seals = earnSeals(stars, darePay > 0, !!G.def.boss);
+    const tpGain = earnTP(stars, !!G.def.boss);
     run.stats.stars += stars;
     run.star3 = stars === 3 ? run.star3 + 1 : 0;
     sticker('first');
@@ -6002,8 +6535,8 @@
       if (!pact('ice')) run.heat = clamp(run.heat + heatStep(r * Math.pow(HEAT_BRICKS / Math.max(10, G.brick0), 0.6), late), pact('sauce') ? 3 : HEAT_MIN, 99);
       heat = run.heat - was;
     }
-    lastSummary = { level: lvl, name: G.def.name, picked: G.levelCoins, spilled: G.spilled, ...pay, lost: late ? clear + starPay + heatBonus : 0, interest, bonds, bet: run.bet, betWon, heat, dare, darePay, insurance, alley, mortgage, debtPaid, debt: run.debt || 0, post: deliverPost(),
-      wage: boyQuit ? 0 : wage, boyQuit, seals,
+    lastSummary = { level: lvl, name: G.def.name, picked: G.levelCoins, spilled: G.spilled, ...pay, lost: late ? Math.round(clear * 0.5) + starPay + heatBonus : 0, interest, bonds, bet: run.bet, betWon, heat, dare, darePay, insurance, alley, mortgage, debtPaid, debt: run.debt || 0, post: deliverPost(),
+      wage: boyQuit ? 0 : wage, boyQuit, seals, tp: tpGain,
       combo: G.comboBest, streak: G.streakCoins, stars, time: Math.ceil(G.clock), par: G.par, flawless: G.flawless, late, timed, boss: !!G.def.boss };
     run.bet = 0; run.nextSpecial = null; run.wanted = false; run.dare = null; run.odd = null; if (!G.def.boss) run.favourite = false;
     if (run.heat >= 8) sticker('hot');
@@ -6011,7 +6544,7 @@
     run.level = run.daily ? dailyNext() || run.level + 1 : run.level + 1;
     if (G.wantedWon) run.wantedWon = (run.wantedWon || 0) + 1;
     run.pendingRelic = (lvl % 5 === 0 || G.wantedWon) && relicChoices().length > 0 && !(pact('drawer') && lvl < DRAWER_UNTIL);
-    rollDeals();
+    rollDeals(true);
     recordBest();
     saveRun();
     showTally();
@@ -6020,6 +6553,7 @@
   function earnSeals(stars, dare, boss) {
     if (G.timeUp) return 0;
     let n = run.level >= SEAL_FROM || pact('arf') ? (stars === 3 ? 1 : 0) + (dare ? 1 : 0) + (boss ? 2 : 0) + (G.ding3 >= 3 ? 1 : 0) : 0;
+    if (relic('bloodclock') && G.par > 0 && G.clock <= G.par * 0.5) n++;
     if (pact('arf')) n *= 2;
     if (pact('none') && boss) n++;
     if (pact('under') && G.clock <= G.par) n++;
@@ -6065,7 +6599,9 @@
     if (mode !== ovMode) { ovMode = mode; ovAt = performance.now(); }
     ov.innerHTML = html; ov.className = 'show ' + cls;
   }
-  function hideOverlay() { ov.className = ''; ov.innerHTML = ''; ovMode = ''; }
+  let labRaf = 0;
+  function stopLabPreview() { if (labRaf) { cancelAnimationFrame(labRaf); labRaf = 0; } }
+  function hideOverlay() { stopLabPreview(); ov.className = ''; ov.innerHTML = ''; ovMode = ''; }
   const soundBtns = () => `<div class="pair"><button class="big alt" data-act="mute">Sound: ${muted ? 'off' : 'on'}</button><button class="big alt" data-act="music">Music: ${musicOff ? 'off' : 'on'}</button></div>`;
   const relicIcons = () => RELICS.filter((r) => run.relics[r.id]).map((r) => `<span title="${r.name}: ${r.desc}">${r.icon}</span>`).join('');
   function playMusic() { A.music(feverOn() || (G.boss && !G.boss.dead) ? 2 : 1); }
@@ -6152,7 +6688,206 @@
 
   const heatTag = () => (run.heat > 0 ? '🌶️ Heat ' : '🧊 Heat ') + run.heat;
   const priceTag = () => { const p = Math.round((priceIndex() - 1) * 100); return Math.abs(p) < 5 ? '' : p > 0 ? ` · 📈 prices +${p}%` : ` · 📉 prices ${p}%`; };
-  let shopCat = 'weap';
+  let shopCat = 'weap', techBranch = 'striker', techSel = 't_sweet', labSlot = 'left';
+  function startLabPreview() {
+    stopLabPreview();
+    const cv = document.getElementById('labCanvas');
+    if (!cv || !run) return;
+    const c = cv.getContext('2d');
+    const step = (now) => {
+      if (mode !== 'shop' || shopCat !== 'lab' || !cv.isConnected) { labRaf = 0; return; }
+      const t = now * 0.001;
+      const cw = cv.width, ch = cv.height;
+      c.clearRect(0, 0, cw, ch);
+      // Blueprint grid backdrop
+      c.fillStyle = '#0c1026'; c.fillRect(0, 0, cw, ch);
+      c.strokeStyle = 'rgba(94,240,255,0.08)'; c.lineWidth = 1;
+      for (let gx = 0; gx < cw; gx += 20) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, ch); c.stroke(); }
+      for (let gy = 0; gy < ch; gy += 20) { c.beginPath(); c.moveTo(0, gy); c.lineTo(cw, gy); c.stroke(); }
+      // Animated paddle preview
+      const chassis = myChassis();
+      const slots = (run.paddle && run.paddle.slots) || {};
+      const pw = Math.min(180, Math.round(108 * (chassis.wMul || 1) * (1 + 0.08 * Math.max(0, chassisLv(chassis.id) - 1))));
+      const cx = cw / 2 + Math.sin(t * 1.4) * 34;
+      const vx = Math.cos(t * 1.4) * 34 * 1.4 * 12;
+      drawPaddleRig(c, cx, ch * 0.56, pw, t, chassis, slots, {
+        vx,
+        jarN: slots.left === 'att_jar' ? 4 : 0,
+        teslaCharge: slots.right === 'att_tesla' ? (t * 0.5) % 1 : 0,
+        furnaceHot: slots.core === 'att_furnace' && Math.sin(t * 3) > 0,
+        mk5Shield: chassis.id === 'mk5',
+      });
+      labRaf = requestAnimationFrame(step);
+    };
+    labRaf = requestAnimationFrame(step);
+  }
+  function buyBossTea(id) {
+    const tea = TECH.TEAS.find((x) => x.id === id);
+    if (!tea || !run || run.bossTea) { sfx.nope(); return false; }
+    if (run.coins < tea.cost) { sfx.nope(); quip('poor'); return false; }
+    run.coins -= tea.cost;
+    run.bossTea = tea.id;
+    shopMsg = `🫖 Spiked the boss's kettle with ${tea.icon} ${tea.name}!`;
+    quip('teaBought'); sfx.teaSip(); buzz(16); saveRun(); return true;
+  }
+  function renderTeaBar() {
+    if (!run || !levelDef(run.level).boss || !TECH.TEAS.length) return '';
+    const picked = run.bossTea;
+    const btns = TECH.TEAS.map((tea) => {
+      const isMe = picked === tea.id;
+      const can = !picked && run.coins >= tea.cost;
+      return `<button class="tea-btn ${isMe ? 'armed' : can ? 'can' : ''}" data-tea="${tea.id}" ${picked ? 'disabled' : ''} title="${tea.desc}">
+        <span class="tea-ic">${tea.icon}</span><span class="tea-nm">${tea.name}</span>
+        <span class="tea-cost">${isMe ? '✓ Armed' : tea.cost ? `${tea.cost} 🪙` : 'FREE'}</span>
+      </button>`;
+    }).join('');
+    return `<div class="tea-bar"><div class="tea-head">🫖 <b>Boss ahead!</b> Spike the boss's tea before entering:</div><div class="tea-grid">${btns}</div></div>`;
+  }
+  function renderTechTree() {
+    const branches = TECH.BRANCHES;
+    if (!branches.some((b) => b.id === techBranch)) techBranch = branches[0].id;
+    const curB = branches.find((b) => b.id === techBranch);
+    const bNodes = TECH.NODES.filter((n) => n.branch === techBranch);
+    if (!bNodes.some((n) => n.id === techSel)) techSel = bNodes[0].id;
+    const pos = (n) => ({
+      x: n.col === 0 ? 96 : n.col === 1 ? 264 : 180,
+      y: 36 + n.tier * 66,
+    });
+    const bTabs = branches.map((b) => {
+      const ns = TECH.NODES.filter((n) => n.branch === b.id);
+      const owned = ns.reduce((s, n) => s + techLv(n.id), 0);
+      const total = ns.reduce((s, n) => s + n.max, 0);
+      const can = ns.some(techCanBuy);
+      return `<button class="tech-btab ${b.id === techBranch ? 'on' : ''} ${can ? 'can' : ''}" style="--bc:${b.color}" data-tech-branch="${b.id}">
+        <span>${b.icon} ${b.name}</span><em>${owned}/${total}</em>
+      </button>`;
+    }).join('');
+    // SVG connector lines
+    const lines = [];
+    for (const n of bNodes) {
+      const p2 = pos(n);
+      for (const rid of n.req || []) {
+        const rn = techById(rid); if (!rn) continue;
+        const p1 = pos(rn);
+        const lit = techLv(rn.id) > 0 && (techLv(n.id) > 0 || techReqMet(n));
+        lines.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tech-line ${lit ? 'lit' : ''}" style="stroke:${lit ? curB.color : '#ffffff26'}" />`);
+      }
+    }
+    const nodesHtml = bNodes.map((n) => {
+      const p = pos(n), l = techLv(n.id), maxed = l >= n.max, can = techCanBuy(n), met = techReqMet(n);
+      const cls = [
+        'tech-node',
+        n.cap ? 'cap' : '',
+        n.id === techSel ? 'sel' : '',
+        maxed ? 'max' : l > 0 ? 'owned' : can ? 'can' : met ? 'open' : 'locked',
+      ].filter(Boolean).join(' ');
+      return `<button class="${cls}" style="left:${(p.x / 360) * 100}%;top:${(p.y / 270) * 100}%;--bc:${curB.color}" data-tech-sel="${n.id}">
+        <span class="tn-ic">${n.icon}</span>
+        <span class="tn-lv">${l}/${n.max}</span>
+        <span class="tn-nm">${n.name}</span>
+      </button>`;
+    }).join('');
+    const sel = techById(techSel) || bNodes[0];
+    const sl = techLv(sel.id), sMax = sl >= sel.max, sCan = techCanBuy(sel), sMet = techReqMet(sel);
+    const reqNames = (sel.req || []).map((r) => techById(r)?.name || r).join(sel.anyReq ? ' or ' : ' + ');
+    let buyBtn;
+    if (sMax) buyBtn = `<button class="buy max" disabled>★ Maxed (${sl}/${sel.max})</button>`;
+    else if (!sMet) buyBtn = `<button class="buy no" disabled>🔒 Requires ${reqNames}</button>`;
+    else buyBtn = `<button class="buy ${sCan ? '' : 'no'}" data-tech-buy="${sel.id}">${sl ? 'Upgrade' : 'Unlock'} · ${techTpCost(sel)} ⚡ · ${techCost(sel)} 🪙</button>`;
+    return `<div class="tech-wrap">
+      <div class="tech-btabs">${bTabs}</div>
+      <div class="tech-sub" style="color:${curB.color}">${curB.icon} <b>${curB.name}</b> — ${curB.sub}</div>
+      <div class="tech-graph">
+        <svg class="tech-svg" viewBox="0 0 360 270" preserveAspectRatio="none">${lines.join('')}</svg>
+        ${nodesHtml}
+      </div>
+      <div class="tech-detail" style="--bc:${curB.color}">
+        <div class="td-head"><span class="td-ic">${sel.icon}</span><div><div class="td-nm">${sel.name} <span class="td-rk">Lv ${sl}/${sel.max}</span></div><div class="td-ds">${sel.desc(Math.min(sl, sel.max - 1))}</div></div></div>
+        ${sel.note ? `<div class="td-note">“${sel.note}”</div>` : ''}
+        ${buyBtn}
+      </div>
+    </div>`;
+  }
+  function renderPaddleLab() {
+    const curCh = myChassis(), curLv = chassisLv(curCh.id);
+    const slots = (run.paddle && run.paddle.slots) || {};
+    const slotBadges = TECH.SLOTS.map((s) => {
+      const aid = slots[s.id], a = aid ? attById(aid) : null;
+      return `<span class="lab-badge ${a ? 'on' : ''}">${s.icon} ${a ? `${a.icon} ${a.name}` : 'Empty'}</span>`;
+    }).join('');
+    const chassisCards = TECH.CHASSIS.map((c) => {
+      const cl = chassisLv(c.id), eq = curCh.id === c.id, locked = cl === 0 && run.level < c.at;
+      const upCost = Math.round(c.upCost * Math.pow(1.6, Math.max(0, cl - 1))), upTp = c.upTp || 1;
+      let btn;
+      if (locked) btn = `<button class="buy no" disabled>🔒 Level ${c.at}</button>`;
+      else if (cl === 0) {
+        const can = run.coins >= c.cost && run.tp >= (c.tp || 0);
+        btn = `<button class="buy ${can ? '' : 'no'}" data-chassis="${c.id}">Build · ${c.cost} 🪙${c.tp ? ` · ${c.tp} ⚡` : ''}</button>`;
+      } else if (!eq) {
+        btn = `<button class="buy" data-chassis="${c.id}">Equip (Lv ${cl})</button>`;
+      } else if (cl < 3) {
+        const can = run.coins >= upCost && run.tp >= upTp;
+        btn = `<button class="buy ${can ? '' : 'no'}" data-chassis="${c.id}">Upgrade Lv ${cl + 1} · ${upCost} 🪙 · ${upTp} ⚡</button>`;
+      } else {
+        btn = `<button class="buy max" disabled>★ Equipped (MAX)</button>`;
+      }
+      return `<div class="lab-card ${eq ? 'eq' : ''} ${locked ? 'locked' : ''}" style="--cc:${c.color}">
+        <div class="top"><span class="ic">${c.icon}</span><span class="nm">${c.name}</span>${cl ? `<span class="lab-lv">Lv ${cl}/3</span>` : ''}</div>
+        <div class="ds">${c.perk}</div>
+        <div class="td-note">“${c.lore}”</div>
+        ${btn}
+      </div>`;
+    }).join('');
+    const slotTabs = TECH.SLOTS.map((s) => {
+      const aid = slots[s.id], a = aid ? attById(aid) : null;
+      const can = TECH.ATTACHMENTS.some((x) => x.slot === s.id && !run.paddle.att[x.id] && run.level >= x.at && run.coins >= x.cost && run.tp >= (x.tp || 0));
+      return `<button class="slot-tab ${labSlot === s.id ? 'on' : ''} ${can ? 'can' : ''}" data-lab-slot="${s.id}">${s.icon} ${s.name.split(' ')[0]}${a ? ` <i>${a.icon}</i>` : ''}</button>`;
+    }).join('');
+    const attCards = TECH.ATTACHMENTS.filter((a) => a.slot === labSlot).map((a) => {
+      const owned = !!(run.paddle && run.paddle.att && run.paddle.att[a.id]);
+      const mounted = slots[a.slot] === a.id;
+      const locked = !owned && run.level < a.at;
+      let btn;
+      if (locked) btn = `<button class="buy no" disabled>🔒 Level ${a.at}</button>`;
+      else if (mounted) btn = `<button class="buy max" data-att="${a.id}">✓ Mounted (Click to unmount)</button>`;
+      else if (owned) btn = `<button class="buy" data-att="${a.id}">Mount on ${a.slot}</button>`;
+      else {
+        const can = run.coins >= a.cost && run.tp >= (a.tp || 0);
+        btn = `<button class="buy ${can ? '' : 'no'}" data-att="${a.id}">Build · ${a.cost} 🪙${a.tp ? ` · ${a.tp} ⚡` : ''}</button>`;
+      }
+      return `<div class="lab-card ${mounted ? 'eq' : ''} ${locked ? 'locked' : ''}" style="--cc:${a.color}">
+        <div class="top"><span class="ic">${a.icon}</span><span class="nm">${a.name}</span></div>
+        <div class="ds">${a.desc}</div>
+        <div class="td-note">“${a.lore}”</div>
+        ${btn}
+      </div>`;
+    }).join('');
+    return `<div class="lab-wrap">
+      <div class="lab-stage">
+        <canvas id="labCanvas" class="lab-canvas" width="380" height="106"></canvas>
+        <div class="lab-meta"><b>${curCh.icon} ${curCh.name} Lv ${curLv}</b><div class="lab-badges">${slotBadges}</div></div>
+      </div>
+      <div class="lab-sec">🛸 Paddle Chassis <small>(swap anytime)</small></div>
+      <div class="lab-grid">${chassisCards}</div>
+      <div class="lab-sec">🔧 Modular Attachments <small>(visible on your paddle!)</small></div>
+      <div class="slot-bar">${slotTabs}</div>
+      <div class="lab-grid">${attCards}</div>
+    </div>`;
+  }
+  function renderFusionGrimoire() {
+    if (!run || shopCat !== 'up') return '';
+    const partial = FUSIONS.filter((f) => !run.relics[f.id] && ((run.relics[f.a] ? 1 : 0) + (run.relics[f.b] ? 1 : 0) === 1));
+    const fused = FUSIONS.filter((f) => run.relics[f.id]);
+    if (!partial.length && !fused.length) return '';
+    const rows = [
+      ...partial.map((f) => {
+        const ra = relicById(f.a), rb = relicById(f.b);
+        return `<div class="grim-row"><span>${f.icon} <b>${f.name}</b></span><span>${run.relics[f.a] ? '✅' : '⬜'} ${ra.icon} ${ra.name} + ${run.relics[f.b] ? '✅' : '⬜'} ${rb.icon} ${rb.name}</span></div>`;
+      }),
+      ...fused.map((f) => `<div class="grim-row done"><span>${f.icon} <b>${f.name}</b> (Fused!)</span><span>${f.desc}</span></div>`),
+    ].join('');
+    return `<div class="grimoire"><div class="grim-head">⚗️ Fusion Grimoire <small>(1/2 pairs highlighted in Relic Drafts!)</small></div>${rows}</div>`;
+  }
   function openShop() {
     mode = 'shop'; pauseBtn.style.display = 'none'; A.music(0);
     if (shopLevel !== run.level) { shopLevel = run.level; shopRerolls = 0; }
@@ -6179,62 +6914,76 @@
   }
   const SHOP_TABS_FROM = 10; // with fewer items than this, the shop is one short list without tabs
   function renderShop(keepScroll, flashId) {
+    stopLabPreview();
     const prev = ov.querySelector('.items');
     const st = keepScroll && prev ? prev.scrollTop : 0;
     const open = (it) => { const s = itemState(it); return s === 'ok' || s === 'poor'; };
     const fresh = (it) => run.level > 2 && it.at === run.level;
-    const stock = ITEMS.filter(unlocked), useTabs = stock.length >= SHOP_TABS_FROM;
+    const stock = ITEMS.filter(unlocked);
     const cats = CATS.filter((c) => stock.some((it) => it.cat === c.id));
-    if (!cats.some((c) => c.id === shopCat)) shopCat = cats.length ? cats[0].id : 'weap';
-    const cards = stock.filter((it) => !useTabs || it.cat === shopCat).map((it) => {
-      const state = itemState(it);
-      const l = it.use ? 0 : lv(it.id);
-      const max = maxOf(it);
-      const pips = max > 8 ? `<div class="lvl">Level ${l}</div>` : max > 1 ? `<div class="pips">${Array.from({ length: max }, (_, i) => `<span class="pip ${i < l ? 'on' : ''}"></span>`).join('')}</div>` : '';
-      const desc = it.desc(l);
-      const sale = onSale(it) && open(it);
-      let btn;
-      if (state === 'locked') btn = `<button class="buy no" disabled>🔒 ${pactLock(it) || it.reqText || 'Locked'}</button>`;
-      else if (state === 'max') btn = `<button class="buy max" disabled>${it.id === 'life' ? 'Full' : it.use ? 'Sold out' : 'Maxed'}</button>`;
-      else {
-        const verb = l ? 'Upgrade' : 'Buy';
-        btn = `<button class="buy ${state === 'ok' ? '' : 'no'}" data-buy="${it.id}">${it.verb && !itemCost(it) ? it.verb : `${it.verb || verb} · ${itemCost(it)} ${it.seals ? '🦭' : '🪙'}`}</button>`;
-      }
-      const set = run.level >= SET_FROM && SETS.find((s) => s.items.includes(it.id));
-      const cbs = it.gunItem && l ? COMBOS.filter((c) => (c.a === it.gun || c.b === it.gun) && lv('gun_' + (c.a === it.gun ? c.b : c.a))) : [];
-      const setLine = (set ? `<div class="setline ${setOn(set) ? 'on' : ''}">🧩 ${set.icon} ${set.name} ${setHave(set)}/${set.items.length}: ${set.text}</div>` : '')
-        + (it.cap ? `<div class="setline ${l >= max ? 'on' : ''}">★ Top level: ${it.cap.name}. ${it.cap.text}</div>` : '')
-        + cbs.map((c) => `<div class="setline ${comboOn(c) ? 'on' : ''}">${c.icon} ${c.name} (${GUNS[c.a].name} and ${GUNS[c.b].name} at level ${COMBO_LV}): ${c.text}</div>`).join('');
-      return `<div class="card ${state === 'locked' ? 'locked' : ''} ${state === 'ok' ? 'can' : ''} ${sale ? 'onsale' : ''} ${flashId === it.id ? 'flash' : ''}">
-        ${priceLocked(it) ? '<span class="sale lock">🔒</span>' : sale ? '<span class="sale">−30%</span>' : fresh(it) ? '<span class="sale new">NEW</span>' : ''}
-        <div class="top"><span class="ic">${it.icon}</span><span class="nm">${it.name}</span></div>
-        ${pips}<div class="ds">${desc}</div>${due(it.id) ? `<div class="setline on">📦 ${due(it.id)} in the post</div>` : ''}${setLine}${btn}</div>`;
-    }).join('');
+    const specialTab = shopCat === 'tech' || shopCat === 'lab';
+    if (!specialTab && !cats.some((c) => c.id === shopCat)) shopCat = cats.length ? cats[0].id : 'weap';
+    let bodyHtml = '';
+    if (shopCat === 'tech') {
+      bodyHtml = renderTechTree();
+    } else if (shopCat === 'lab') {
+      bodyHtml = renderPaddleLab();
+    } else {
+      const cards = stock.filter((it) => it.cat === shopCat).map((it) => {
+        const state = itemState(it);
+        const l = it.use ? 0 : lv(it.id);
+        const max = maxOf(it);
+        const pips = max > 8 ? `<div class="lvl">Level ${l}</div>` : max > 1 ? `<div class="pips">${Array.from({ length: max }, (_, i) => `<span class="pip ${i < l ? 'on' : ''}"></span>`).join('')}</div>` : '';
+        const desc = it.desc(l);
+        const sale = onSale(it) && open(it);
+        let btn;
+        if (state === 'locked') btn = `<button class="buy no" disabled>🔒 ${pactLock(it) || it.reqText || 'Locked'}</button>`;
+        else if (state === 'max') btn = `<button class="buy max" disabled>${it.id === 'life' ? 'Full' : it.use ? 'Sold out' : 'Maxed'}</button>`;
+        else {
+          const verb = l ? 'Upgrade' : 'Buy';
+          btn = `<button class="buy ${state === 'ok' ? '' : 'no'}" data-buy="${it.id}">${it.verb && !itemCost(it) ? it.verb : `${it.verb || verb} · ${itemCost(it)} ${it.seals ? '🦭' : '🪙'}`}</button>`;
+        }
+        const set = run.level >= SET_FROM && SETS.find((s) => s.items.includes(it.id));
+        const cbs = it.gunItem && l ? COMBOS.filter((c) => (c.a === it.gun || c.b === it.gun) && lv('gun_' + (c.a === it.gun ? c.b : c.a))) : [];
+        const setLine = (set ? `<div class="setline ${setOn(set) ? 'on' : ''}">🧩 ${set.icon} ${set.name} ${setHave(set)}/${set.items.length}: ${set.text}</div>` : '')
+          + (it.cap ? `<div class="setline ${l >= max ? 'on' : ''}">★ Top level: ${it.cap.name}. ${it.cap.text}</div>` : '')
+          + cbs.map((c) => `<div class="setline ${comboOn(c) ? 'on' : ''}">${c.icon} ${c.name} (${GUNS[c.a].name} and ${GUNS[c.b].name} at level ${comboReq()}): ${c.text}</div>`).join('');
+        return `<div class="card ${state === 'locked' ? 'locked' : ''} ${state === 'ok' ? 'can' : ''} ${sale ? 'onsale' : ''} ${flashId === it.id ? 'flash' : ''}">
+          ${priceLocked(it) ? '<span class="sale lock">🔒</span>' : sale ? `<span class="sale">−${techLv('t_deals') ? 40 : 30}%</span>` : fresh(it) ? '<span class="sale new">NEW</span>' : ''}
+          <div class="top"><span class="ic">${it.icon}</span><span class="nm">${it.name}</span></div>
+          ${pips}<div class="ds">${desc}</div>${due(it.id) ? `<div class="setline on">📦 ${due(it.id)} in the post</div>` : ''}${setLine}${btn}</div>`;
+      }).join('');
+      const later = ITEMS.filter((it) => !unlocked(it) && it.at > run.level).map((it) => it.at);
+      const teaser = later.length ? `<div class="teaser">🔒 More stock arrives after level ${Math.min(...later) - 1}</div>` : '';
+      bodyHtml = cards + renderFusionGrimoire() + teaser;
+    }
     const tabs = cats.map((c) => {
       const items = stock.filter((it) => it.cat === c.id);
       const can = items.some((it) => itemState(it) === 'ok'), sale = items.some((it) => onSale(it) && open(it));
       return `<button class="tab ${c.id === shopCat ? 'on' : ''} ${can ? 'can' : ''}" data-cat="${c.id}">${c.name}${sale ? '<i>%</i>' : items.some(fresh) ? '<i>NEW</i>' : ''}</button>`;
-    }).join('');
-    const later = ITEMS.filter((it) => !unlocked(it) && it.at > run.level).map((it) => it.at);
-    const teaser = later.length ? `<div class="teaser">🔒 More stock arrives after level ${Math.min(...later) - 1}</div>` : '';
+    }).join('')
+      + `<button class="tab special ${shopCat === 'tech' ? 'on' : ''} ${canAffordAnyTech() ? 'can' : ''}" data-cat="tech">🌳 Tech${run.tp ? `<i>${run.tp}⚡</i>` : ''}</button>`
+      + `<button class="tab special ${shopCat === 'lab' ? 'on' : ''} ${canAffordAnyLab() ? 'can' : ''}" data-cat="lab">🛠️ Lab</button>`;
     const relics = relicIcons(), sets = SETS.filter(setOn).map((s) => `<span title="${s.name}: ${s.text}">${s.icon}</span>`).join('');
     const msg = shopMsg || (lockArmed() ? '🔒 Pick an upgrade to lock its price.' : '');
     showOverlay(`<div class="shop">
       <div class="shop-head"><div><div class="t">The Bazaar</div><div class="sub">${'❤️'.repeat(run.lives)} · next up: level ${run.level}${run.heat ? ` · ${heatTag()}` : ''}${priceTag()}${districtTag()}</div></div>
-        <div class="purse"><div class="coins ${flashId ? 'bump' : ''}">${run.coins} 🪙</div>${run.sealsEver ? `<div class="coins seals">${run.seals} 🦭</div>` : ''}</div></div>
+        <div class="purse"><div class="coins ${flashId ? 'bump' : ''}">${run.coins} 🪙</div><div class="coins tp">${run.tp || 0} ⚡</div>${run.sealsEver ? `<div class="coins seals">${run.seals} 🦭</div>` : ''}</div></div>
       ${relics || sets ? `<div class="relicbar">${relics ? `Relics ${relics}` : ''}${sets ? ` · Sets ${sets}` : ''}</div>` : ''}
       <div class="keeper"><span class="snail${run.sundry ? ' small' : ''}">🐌</span><span class="bubble">${keeper}</span></div>
       ${run.sundry ? '<div class="lore sundry">🥪 Mortimer is at lunch. Sundry minds the till. He mixed up all the price tags.</div>' : ''}
       ${loreCard()}
+      ${renderTeaBar()}
       ${msg ? `<div class="shopmsg">${msg}${lastBox ? ' <button class="mini" data-act="don">🎲 Double or nothing?</button>' : ''}</div>` : ''}
-      ${useTabs ? `<div class="tabs">${tabs}</div>` : '<div class="notabs">Spend your coins on upgrades. They last for the whole run.</div>'}
-      <div class="items">${cards}${teaser}</div>
+      <div class="tabs">${tabs}</div>
+      <div class="items ${specialTab ? 'fullpane' : ''}">${bodyHtml}</div>
       <div class="shopfoot"><div class="minis">
         <button class="mini" data-act="tip">🫙 Tip ${tipCost()} 🪙</button>
         <button class="mini ${haggleArm ? 'armed' : ''}" data-act="haggle" ${run.haggle && run.haggle.at === run.level ? 'disabled' : ''}>🤝 ${haggleArm ? 'Pick an item' : 'Haggle'}</button>
       </div><button class="big" data-act="next">Start level ${run.level} ▶</button></div>
     </div>`);
     const items = ov.querySelector('.items'); if (items) items.scrollTop = st;
+    if (shopCat === 'lab') startLabPreview();
   }
   function startMini() {
     const id = run.pendingMini, stake = lastPaid;
@@ -6267,6 +7016,13 @@
     if (e.isTrusted && performance.now() - ovAt < OV_GUARD) return;
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.cat) { shopCat = t.dataset.cat; sfx.tab(); renderShop(false); return; }
+    if (t.dataset.techBranch) { techBranch = t.dataset.techBranch; sfx.tab(); renderShop(false); return; }
+    if (t.dataset.techSel) { techSel = t.dataset.techSel; sfx.tick(); renderShop(true); return; }
+    if (t.dataset.techBuy) { buyTech(t.dataset.techBuy); renderShop(true); return; }
+    if (t.dataset.labSlot) { labSlot = t.dataset.labSlot; sfx.tab(); renderShop(true); return; }
+    if (t.dataset.chassis) { buyOrEquipChassis(t.dataset.chassis); renderShop(true); return; }
+    if (t.dataset.att) { buyOrEquipAtt(t.dataset.att); renderShop(true); return; }
+    if (t.dataset.tea) { buyBossTea(t.dataset.tea); renderShop(true); return; }
     if (t.dataset.buy) {
       const it = ITEM_BY_ID[t.dataset.buy];
       if (lockArmed() && !it.seals) { lockPick(it); renderShop(true, it.id); return; }
@@ -6302,7 +7058,7 @@
     else if (act === 'tallynext') afterTally();
     else if (act === 'unpause') { mode = 'play'; hideOverlay(); playMusic(); ach('pause', 'Found the pause button'); heckle('back', 'Welcome back. We did not look.'); }
     else if (act === 'uncrash') {
-      mode = 'play'; hideOverlay(); playMusic(); sticker('crash');
+      mode = 'play'; hideOverlay(); playMusic(); sticker('crash'); G.slowmo = Math.max(G.slowmo || 0, 0.8);
       say(W / 2, H * 0.5, '🐌 jk', '#ffffff', 2, true); candyRain();
     }
     else if (act === 'quit') { showMenu(); }
@@ -6328,15 +7084,15 @@
 
   // How loud the effects are. One place to turn the whole game up or down.
   const FX = {
-    parts: 220,      // most particles alive at once
-    burst: 0.5,      // share of the sparks that a burst asks for
+    parts: 320,      // most particles alive at once
+    burst: 0.7,      // share of the sparks that a burst asks for
     shards: 4,       // pieces of a broken brick
-    shake: 0.5, shakeMax: 7,
+    shake: 0.55, shakeMax: 8,
     flash: 0.4, flashMax: 0.26,
     texts: 9,        // most small floating texts at once; the oldest goes first
     sparkGlow: 0.45, // share of the glow around a spark
   };
-  function addPart(p) { if (G.parts.length < FX.parts) G.parts.push(p); }
+  function addPart(p) { if (p.ring || G.parts.length < FX.parts) G.parts.push(p); }
   function burst(x, y, color, n = 8, sp = 160) {
     // a busy screen gets smaller bursts
     n = Math.max(2, Math.round(n * FX.burst * (G.parts.length > FX.parts * 0.5 ? 0.5 : 1)));
@@ -6358,6 +7114,10 @@
       let n = 0, old = -1;
       for (let i = 0; i < G.texts.length; i++) if (!G.texts[i].big && G.texts[i] !== G.coinText) { n++; if (old < 0) old = i; }
       if (n >= FX.texts) G.texts.splice(old, 1);
+    } else {
+      // Offset overlapping big banners vertically so they stay legible
+      for (const tx of G.texts) if (tx.big && Math.abs(tx.y - y) < 28) y += 30;
+      y = clamp(y, HUD_H + 34, PADDLE_Y - 36);
     }
     G.texts.push({ x, y, s, c, t: T, T, big });
   }
@@ -6387,16 +7147,22 @@
   }
   function startFever() {
     run.fever = 0; G.feverT = G.feverMax = 8 + (relic('engine') ? 4 : 0) + (pact('fever') ? 3 : 0);
-    say(W / 2, H * 0.46, 'FEVER! ×2', '#ffe066', 1.8, true);
+    const fl = TECH.FEVERS.length ? pick(TECH.FEVERS) : { id: 'pinball', name: 'FEVER! ×2', icon: '🔥', color: '#ffe066', desc: '' };
+    G.feverFlavour = fl.id;
+    G.feverBumpers = fl.id === 'pinball' ? [{ x: 24, y: 310, r: 16, flash: 0 }, { x: W - 24, y: 310, r: 16, flash: 0 }, { x: 24, y: 450, r: 16, flash: 0 }, { x: W - 24, y: 450, r: 16, flash: 0 }] : [];
+    if (fl.id === 'monsoon') for (let i = 0; i < 4; i++) addPin();
+    say(W / 2, H * 0.44, `${fl.icon} ${fl.name}`, fl.color, 2.0, true);
+    if (fl.desc) say(W / 2, H * 0.49, fl.desc, '#ffffff', 1.8);
     heckle('fever');
-    sfx.fever(); sfx.riser(); buzz([30, 40, 30]); flashScreen('#ffe066', 0.35); A.music(2); A.fever(true);
+    sfx.fever(); sfx.riser(); buzz([30, 40, 30]); flashScreen(fl.color, 0.35); A.music(2); A.fever(true, fl.id);
     for (let i = 0; i < 3; i++) after(i * 0.12, () => ring(paddle.x, PADDLE_Y, 260, RAINBOW[i * 2], 0.6, 4));
     if (relic('twinfever')) for (const b of G.balls.slice()) if (!b.stuck) splitBall(b.x, b.y, b.vx, b.vy);
+    if (relic('bola_rel')) startBola();
   }
   function updateFever(dt) {
     if (feverOn()) {
       if (!(relic('graveyard') && night() && G.combo > 0)) G.feverT -= dt;
-      if (G.feverT <= 0) { G.feverT = 0; A.music(G.boss && !G.boss.dead ? 2 : 1); A.fever(false); }
+      if (G.feverT <= 0) { G.feverT = 0; G.feverFlavour = null; G.feverBumpers = []; A.music(G.boss && !G.boss.dead ? 2 : 1); A.fever(false); }
       return;
     }
     G.feverIdle += dt;
@@ -6465,58 +7231,67 @@
   }
 
   // ---------- relics ----------
-  // One of three is offered after every 5th level. Each changes a rule instead of a number.
+  // Tiered, build-defining relics: common, rare, mythic, cursed.
   const RELICS = [
-    { id: 'mirror', icon: '🪞', name: 'Mirror Paddle', desc: 'A ghost paddle copies your moves on the opposite side.' },
-    { id: 'chain', icon: '🧨', name: 'Chain Reaction', desc: 'Every brick destroyed by an explosion explodes too.' },
-    { id: 'hydra', icon: '🐍', name: 'Hydra Ball', desc: 'Each paddle bounce has a 15% chance to split the ball, up to 5 balls.' },
-    { id: 'popcorn', icon: '🍿', name: 'Popcorn', desc: 'A destroyed brick has a 20% chance to pop a neighbour.' },
-    { id: 'midas', icon: '👑', name: 'Midas Touch', desc: 'Every 12th brick you break turns another brick to gold.' },
-    { id: 'coinshot', icon: '💸', name: 'Coin Cannon', desc: 'Each coin you grab has a 30% chance to fire a free shot.' },
-    { id: 'engine', icon: '🔥', name: 'Fever Engine', desc: 'Fever fills 40% faster and lasts 4 seconds longer.' },
-    { id: 'aftershock', icon: '🌋', name: 'Aftershock', desc: 'Every 4th paddle bounce launches a free rocket.' },
-    { id: 'leech', icon: '🧛', name: 'Brick Leech', desc: 'Every 60 bricks broken restores a life. Full lives pay 15 coins.' },
-    { id: 'whip', icon: '🪢', name: 'Whip Bounce', at: 21, desc: 'A paddle that moves fast when it hits the ball gives the ball double damage on bricks until its next bounce.' },
-    { id: 'boomerang', icon: '🪃', name: 'Boomerang', desc: 'A lost ball has a 35% chance to come back from the top.' },
-    { id: 'twinfever', icon: '👯', name: 'Fever Twins', desc: 'When a fever starts, every ball splits in two.' },
-    { id: 'bombardier', icon: '💣', name: 'Bombardier', desc: 'Gold bricks explode when they break.' },
-    { id: 'overload', icon: '🌩️', name: 'Coin Storm', desc: 'Every 30 coins you grab call down 3 lightning strikes.' },
-    { id: 'frost', icon: '🧊', name: 'Frostbite', desc: 'A ball hit freezes a monster for 2 seconds.' },
-    { id: 'seismic', icon: '🥁', name: 'Seismic Paddle', desc: 'Every 6th paddle bounce cracks every brick.' },
-    { id: 'pirate', at: 10, icon: '🏴‍☠️', name: 'Sky Pirates', desc: 'Popping a blimp calls an air strike of 6 bombs.' },
-    { id: 'balloons', at: 10, icon: '🎈', name: 'Balloon Party', desc: 'Every 40 bricks you break call a blimp.' },
-    { id: 'stopwatch', at: 10, icon: '⏱️', name: 'Stopwatch', desc: 'The clock stops during a fever.' },
-    { id: 'bank', icon: '🎱', name: 'Bank Shot', desc: 'Each wall bounce since the paddle adds +100% damage to the next brick hit, up to +300%.' },
-    { id: 'spin', icon: '🌀', name: 'Curveball', desc: 'A moving paddle puts spin on the ball, and the ball curves.' },
-    // the second shelf of relics
-    { id: 'hermit', icon: '🦀', name: 'Hermit Crab', at: 6, desc: "Each level the crab moves into a relic that you don't own and works it for you." },
-    { id: 'apple', icon: '🍎', name: 'Falling Apple', desc: 'The ball feels gravity and flies in arcs. A hit on the way down does double damage.' },
-    { id: 'rewind', icon: '⏪', name: 'Ctrl-Z', desc: 'Once per level, a lost ball rewinds 1.5 seconds. The bricks stay broken.' },
-    { id: 'ghost', icon: '👻', name: 'Unfinished Business', desc: 'A lost ball haunts the last brick that it hit. That brick takes double from the ball.' },
-    { id: 'accordion', icon: '🪗', name: 'Accordion Paddle', at: 4, desc: 'Each DING in a row stretches the paddle 12%. A miss squeezes it back. Honk.' },
-    { id: 'latepaddle', icon: '👣', name: 'Late Paddle', desc: 'A ghost paddle follows half a second behind you. It saves the balls that you just left.' },
-    { id: 'hats', icon: '👒', name: 'Hat Rack', at: 10, desc: 'Each boss that you beat leaves a hat on your paddle. Each hat: paddle 4% wider.' },
-    { id: 'pacifist', icon: '🕊️', name: 'Pacifist', at: 6, desc: 'Guns and drones are off. Each paddle bounce of a level: ball damage +6%, up to +150%.' },
-    { id: 'snowball', icon: '☃️', name: 'Snowball', desc: 'The ball grows with the streak: 4% per brick, up to double. It melts on a miss.' },
-    { id: 'veteran', icon: '🎖️', name: 'Veteran Ball', at: 4, desc: 'A named ball earns a rank at 25, 60, 120 and 250 hits. Each rank: +25% damage.' },
-    { id: 'jr', icon: '🐛', name: 'Pip Jr.', desc: "Pip's newborn rides the ball. It fears the floor: a falling ball slows when you are far." },
-    { id: 'chicken', icon: '🐔', name: 'Poultry License', at: 12, desc: 'Every ball is a rubber chicken: double coins. A chicken hits half as hard.' },
-    { id: 'sauna', icon: '🧖', name: 'Sauna Stone', at: 8, desc: 'Each point of Heat makes the ball 6% bigger. The harder it gets, the bigger it gets.' },
-    { id: 'insurance', icon: '🚑', name: 'Insurance Fraud', desc: 'A lost ball pays a claim: 1 coin per 5 hits that it made. The snail has questions.' },
-    { id: 'strike', icon: '🪧', name: 'Pip on Strike', at: 8, desc: "Pip strikes: no pins. His picket sign makes the paddle 25% wider. Fair's fair." },
-    { id: 'snooze', icon: '⏰', name: 'Snooze Button', at: 6, desc: "Time's up? Snooze: +20 seconds, once per level. The bricks wake up grumpy: +50% health." },
-    { id: 'nightshift', icon: '🌙', name: 'Night Shift', desc: 'From midnight to 6 am on your clock, bricks are 25% softer. Shh. Feed the baby.' },
-    { id: 'feelings', icon: '😢', name: 'Sensitive Bricks', desc: 'The bricks next to a broken brick cry for 3 seconds. The ball hurts them 50% more.' },
-    { id: 'lawyer', icon: '💼', name: 'Crow Lawyer', at: 12, desc: 'Quill catches 40% of your lost balls and throws them back. His fee: 5% of your coins.' },
-    { id: 'sheep', icon: '🐑', name: 'Fever Dream', at: 6, desc: 'In a fever the bricks are sheep. Each sheep counts double for the streak.' },
-    { id: 'helmet', icon: '🪖', name: "Lumpy's Helmet", at: 14, desc: 'Lumpy wears a helmet: three times the health, and every ball hit on him pays a coin.' },
+    { id: 'mirror', tier: 'common', icon: '🪞', name: 'Mirror Paddle', desc: 'A ghost paddle copies your moves on the opposite side (never breaks your streak!).' },
+    { id: 'chain', tier: 'rare', icon: '🧨', name: 'Chain Reaction', desc: 'Every brick destroyed by an explosion echoes a scaled 50% blast.' },
+    { id: 'hydra', tier: 'rare', icon: '🐍', name: 'Hydra Ball', desc: 'Each paddle bounce has a 15% chance to split the ball, up to 5 balls.' },
+    { id: 'popcorn', tier: 'common', icon: '🍿', name: 'Popcorn', desc: 'A destroyed brick has a 22% chance to pop a neighbour for 65% ball damage.' },
+    { id: 'midas', tier: 'rare', icon: '👑', name: 'Midas Touch', desc: 'Every 12th brick you break turns another brick to gold.' },
+    { id: 'coinshot', tier: 'common', icon: '💸', name: 'Coin Cannon', desc: 'Each coin you grab has a 30% chance to fire a free shot.' },
+    { id: 'engine', tier: 'common', icon: '🔥', name: 'Fever Engine', desc: 'Fever fills 40% faster and lasts 4 seconds longer.' },
+    { id: 'aftershock', tier: 'rare', icon: '🌋', name: 'Aftershock', desc: 'Every 4th paddle bounce launches a free homing rocket.' },
+    { id: 'leech', tier: 'rare', icon: '🧛', name: 'Brick Leech', desc: 'Every 60 bricks broken restores a life. Full lives pay 15 coins.' },
+    { id: 'whip', tier: 'common', icon: '🪢', name: 'Whip Bounce', at: 12, desc: 'A fast-moving paddle hit gives the ball double damage until its next bounce.' },
+    { id: 'boomerang', tier: 'common', icon: '🪃', name: 'Boomerang', desc: 'A lost ball has a 35% chance to come back from the top.' },
+    { id: 'twinfever', tier: 'rare', icon: '👯', name: 'Fever Twins', desc: 'When a fever starts, every ball splits in two.' },
+    { id: 'bombardier', tier: 'rare', icon: '💣', name: 'Bombardier', desc: 'Gold bricks explode when they break.' },
+    { id: 'overload', tier: 'rare', icon: '🌩️', name: 'Coin Storm', desc: 'Every 25 coins you grab call down 3 lightning strikes.' },
+    { id: 'frost', tier: 'common', icon: '🧊', name: 'Frostbite', desc: 'A ball hit freezes a monster for 2 seconds.' },
+    { id: 'seismic', tier: 'rare', icon: '🥁', name: 'Seismic Paddle', desc: 'Every 6th paddle bounce cracks every brick on the board.' },
+    { id: 'pirate', tier: 'rare', at: 10, icon: '🏴‍☠️', name: 'Sky Pirates', desc: 'Popping a blimp calls an air strike of 6 bombs.' },
+    { id: 'balloons', tier: 'common', at: 10, icon: '🎈', name: 'Balloon Party', desc: 'Every 40 bricks you break call a blimp.' },
+    { id: 'stopwatch', tier: 'common', at: 10, icon: '⏱️', name: 'Stopwatch', desc: 'The clock stops during a fever.' },
+    { id: 'bank', tier: 'common', icon: '🎱', name: 'Bank Shot', desc: 'Each wall bounce since the paddle adds +100% damage to the next brick hit, up to +300%.' },
+    { id: 'spin', tier: 'common', icon: '🌀', name: 'Curveball', desc: 'A moving paddle puts spin on the ball, and the ball curves.' },
+    // Second shelf (reworked!)
+    { id: 'hermit', tier: 'rare', icon: '🦀', name: 'Hermit Crab', at: 6, desc: "Each level the crab moves into a safe unowned relic and works it for you." },
+    { id: 'apple', tier: 'common', icon: '🍎', name: 'Falling Apple', desc: 'The ball feels gravity and flies in arcs. A hit on the way down does double damage.' },
+    { id: 'rewind', tier: 'rare', icon: '⏪', name: 'Ctrl-Z', desc: 'Once per level, a lost ball rewinds 1.5 seconds. The bricks stay broken.' },
+    { id: 'ghost', tier: 'common', icon: '👻', name: 'Unfinished Business', desc: 'A lost ball haunts the last brick that it hit. That brick takes double from the ball.' },
+    { id: 'accordion', tier: 'common', icon: '🪗', name: 'Accordion Paddle', at: 4, desc: 'Each DING in a row stretches the paddle 12%. A miss squeezes it back. Honk.' },
+    { id: 'latepaddle', tier: 'common', icon: '👣', name: 'Late Paddle', desc: 'A ghost paddle follows half a second behind you (preserves your streak!).' },
+    { id: 'hats', tier: 'common', icon: '👒', name: 'Hat Rack', at: 10, desc: 'Each boss that you beat leaves a hat on your paddle. Each hat: paddle 5% wider.' },
+    { id: 'pacifist', tier: 'cursed', icon: '🕊️', name: 'Pacifist', at: 6, desc: 'CURSED: Guns and drones are off. Each paddle bounce gives +8% ball damage, up to +200%!' },
+    { id: 'snowball', tier: 'common', icon: '☃️', name: 'Snowball', desc: 'The ball grows with the streak: 4% per brick, up to double. It melts on a miss.' },
+    { id: 'veteran', tier: 'rare', icon: '🎖️', name: 'Veteran Ball', at: 4, desc: 'Your balls keep career hits across the whole run! Ranks at 25/70/140/250 hits (+25% dmg each).' },
+    { id: 'jr', tier: 'common', icon: '🐛', name: 'Pip Jr.', desc: "Pip's newborn rides the ball. It fears the floor: a falling ball slows when you are far." },
+    { id: 'chicken', tier: 'cursed', icon: '🐔', name: 'Poultry License', at: 10, desc: 'CURSED: Every ball is a rubber chicken: double coins, but hits 35% softer.' },
+    { id: 'sauna', tier: 'common', icon: '🧖', name: 'Sauna Stone', at: 8, desc: 'Each point of Heat makes the ball 6% bigger and +5% stronger.' },
+    { id: 'insurance', tier: 'common', icon: '🚑', name: 'Insurance Fraud', desc: 'A lost ball pays a claim: 1 coin per 5 hits that it made. The snail has questions.' },
+    { id: 'strike', tier: 'cursed', icon: '🪧', name: 'Pip on Strike', at: 8, desc: "CURSED: Pip strikes (no pins), but his picket sign makes the paddle 28% wider." },
+    { id: 'snooze', tier: 'common', icon: '⏰', name: 'Snooze Button', at: 6, desc: "Time's up? Snooze: +20 seconds, once per level. The bricks wake up grumpy: +40% health." },
+    { id: 'nightshift', tier: 'rare', icon: '🌒', name: 'Eclipse Lens', desc: 'Every 3rd level (and every Fever) is an Eclipse: bricks are 25% softer & coins pay +50%!' },
+    { id: 'feelings', tier: 'common', icon: '😢', name: 'Sensitive Bricks', desc: 'The bricks next to a broken brick cry for 3 seconds. The ball hurts them 50% more.' },
+    { id: 'lawyer', tier: 'cursed', icon: '💼', name: 'Crow Lawyer', at: 12, desc: 'CURSED: Quill catches 40% of your lost balls and throws them back. His fee: 5% of your coins.' },
+    { id: 'sheep', tier: 'common', icon: '🐑', name: 'Fever Dream', at: 6, desc: 'In a fever the bricks are sheep. Each sheep counts double for the streak.' },
+    { id: 'helmet', tier: 'common', icon: '🪖', name: "Lumpy's Helmet", at: 14, desc: 'Lumpy wears a helmet: three times the health, and every ball hit on him pays 2 coins.' },
+    // ---- NEW CANVAS-TRANSFORMING MYTHIC / RARE / CURSED RELICS ----
+    { id: 'singularity', tier: 'mythic', at: 5, icon: '🕳️', name: 'Singularity Core', desc: 'MYTHIC: Every 5th paddle bounce opens a swirling gravity well for 4.5s that slingshots balls (+100% dmg) & vacuums coins!' },
+    { id: 'wormhole', tier: 'mythic', at: 5, icon: '🌀', name: 'Wormhole Rails', desc: 'MYTHIC: Side walls become glowing linked portals permanently! Every warp fires a phantom laser across the exit row!' },
+    { id: 'pinball', tier: 'rare', at: 4, icon: '🎰', name: 'Bazaar Bumpers', desc: 'Spawns 3 neon arcade bumpers in mid-air each level. Ball ricochets deal +100% dmg & spit coins!' },
+    { id: 'tether', tier: 'mythic', at: 6, icon: '⚡', name: 'Arc Tether', desc: 'MYTHIC: Whenever 2+ balls are in play, a crackling plasma arc links the closest pair, slicing every brick & foe between them!' },
+    { id: 'sawblade', tier: 'cursed', at: 5, icon: '🪚', name: 'Buzzsaw Ball', desc: 'CURSED: Your ball becomes a spinning buzzsaw that PIERCES straight through bricks! Curse: paddle −20% narrower, ball +16% faster.' },
+    { id: 'bloodclock', tier: 'cursed', at: 8, icon: '⏳', name: 'Vampiric Clock', desc: 'CURSED: Clock ticks 25% faster, but breaking bricks rewinds +0.3s. Clearing with >50% time left pays +1 Bazaar Seal!' },
+    { id: 'bola_rel', tier: 'rare', at: 4, icon: '🪢', name: 'The Bola Rig', desc: 'Every 14s (and on Fever), tethers two balls with an elastic clothesline that slices bricks & bungee-saves a falling partner once!' },
+    { id: 'chaosdice', tier: 'cursed', at: 4, icon: '🎲', name: 'Chaos Dice', desc: 'CURSED: Every sweet-spot DING rolls wild chaos (lightning storm, coin fountain, giant pulse, or micro-fireball)!' },
   ];
-  for (const f of FUSIONS) RELICS.push({ id: f.id, icon: f.icon, name: f.name, desc: f.desc, fused: true });
+  for (const f of FUSIONS) RELICS.push({ id: f.id, tier: 'mythic', icon: f.icon, name: f.name, desc: f.desc, fused: true });
   const relicById = (id) => RELICS.find((r) => r.id === id);
   // A fused relic with keep also counts as its two parts.
   const relic = (id) => !!(run && (run.relics[id] || (run.hermit && run.hermit.includes(id)) || FUSIONS.some((f) => f.keep && run.relics[f.id] && (f.a === id || f.b === id))));
-  // The Hermit Crab (and the Lobster) borrow relics for one level. The pick comes before the level is built.
-  const NO_BORROW = ['hermit', 'hats', 'leech'];
+  // Safe borrow pool: Hermit/Lobster never borrow cursed or build-sabotaging relics!
+  const NO_BORROW = ['hermit', 'hats', 'leech', 'pacifist', 'chicken', 'lawyer', 'strike', 'sawblade', 'bloodclock'];
   function hermitMove() {
     const n = run.relics.lobster || pact('hermitlife') ? 2 : run.relics.hermit ? 1 : 0;
     run.hermit = [];
@@ -6526,15 +7301,25 @@
     run.hermit = pool.slice(0, n).map((r) => r.id);
   }
   const hermitText = () => (run.hermit && run.hermit.length ? `${run.relics.lobster ? '🦞' : '🦀'} moved into ${run.hermit.map((id) => relicById(id).icon + ' ' + relicById(id).name).join(' and ')}` : '');
-  const night = () => new Date().getHours() < 6;
+  // Eclipse Lens works 24/7: every 3rd level OR during any Fever!
+  const night = () => !!(run && (run.level % 3 === 0 || (G && feverOn())));
   const RANKS = ['', 'Pvt.', 'Sgt.', 'Sir', 'Lord'];
   // Relics that keep a ball that fell out. True when the ball stays in play.
   function relicSave(b) {
     const up = () => { b.y = bottom() - b.r - 2; b.vy = -Math.abs(b.vy); b.x = clamp(b.x, b.r, W - b.r); };
     if (b.baby > 0) { up(); sfx.net(); return true; }
+    // Bola bungee save!
+    if (G && G.bola && !G.bola.saved && (G.bola.a === b || G.bola.b === b)) {
+      const other = G.bola.a === b ? G.bola.b : G.bola.a;
+      if (other && !other.dead && other.y < PADDLE_Y - 80) {
+        G.bola.saved = true; b.y = PADDLE_Y - 12; b.vy = -Math.abs(b.vy || ballSpeed()); b.vx = (other.x - b.x) * 1.4;
+        sfx.bolaWhip(); ring(b.x, b.y, 44, '#5ef0ff', 0.35); say(clamp(b.x, 70, W - 70), PADDLE_Y - 40, 'BUNGEE SAVE!', '#5ef0ff', 1.1, true);
+        return true;
+      }
+    }
     if (relic('rewind') || relic('dejavu')) {
       const h = b.hist, deja = relic('dejavu');
-      if (h && h.length >= 4 && (deja ? !clockOn() || timeLeft() > 4 : !G.rewound)) {
+      if (h && h.length >= 2 && (deja ? !clockOn() || timeLeft() > 4 : !G.rewound)) {
         const [x, y, vx, vy] = h[0];
         b.x = x; b.y = Math.min(y, PADDLE_Y - 120); b.vx = vx; b.vy = -Math.abs(vy); b.hist = []; b.trail = [];
         if (deja) G.clock += 4; else G.rewound = true;
@@ -6542,11 +7327,10 @@
         return true;
       }
     }
-    if (relic('lawyer') && !G.boss && Math.random() < 0.4) {
+    if (relic('lawyer') && !G.boss && Math.random() < (relicUp('lawyer') ? 0.6 : 0.4)) {
       const fee = relic('ambulance') ? 0 : Math.max(1, Math.ceil(run.coins * 0.05));
       run.coins -= Math.min(run.coins, fee); up(); sfx.squawk(1);
       say(clamp(b.x, 90, W - 90), bottom() - 50, fee ? `Quill's fee: ${fee}` : 'Pro bono!', fee ? '#ff9a9a' : '#7cf2a8', 1.4, true);
-      if (relic('ambulance')) claim(b, 1);
       return true;
     }
     return false;
@@ -6562,26 +7346,38 @@
   function relicLoss(b) {
     if (relic('ghost') && b.lastK && b.lastK.alive) b.lastK.haunt = true;
     if (relic('insurance')) claim(b, relic('ambulance') ? 2 : 1);
+    if ((b.career || 0) >= 2) {
+      heckle('ballChairmanLost', `${b.name || 'Ball'} made Partner and immediately fell in the pit.`);
+    }
   }
   // The extra width of the paddle from relics.
-  const relicW = () => (relic('accordion') ? 1 + 0.12 * Math.min(G.sweetN, 5) : 1) * (relic('strike') ? 1.25 : 1) * (relic('hats') ? 1 + 0.04 * (run.hats || 0) : 1);
-  // The extra size of a ball from relics.
-  const relicR = (b) => (relic('snowball') ? 1 + 0.04 * Math.min(G.combo, 25) : 1) * (relic('sauna') ? 1 + 0.06 * clamp(run.heat || 0, 0, 7) : 1) * (b.baby != null ? 0.55 : 1) * (pact('only') ? 1.3 : 1);
-  // The damage of a ball hit, from the relics of the second shelf.
+  const relicW = () => (relic('accordion') ? 1 + (relicUp('accordion') ? 0.16 : 0.12) * Math.min(G.sweetN, 5) : 1) * (relic('strike') ? 1.28 : 1) * (relic('hats') ? 1 + 0.05 * (run.hats || 0) : 1) * (relic('sawblade') ? 0.8 : 1);
+  // The extra size of a ball from relics & Boulder Fever.
+  const relicR = (b) => (relic('snowball') ? 1 + 0.04 * Math.min(G.combo, 25) : 1) * (relic('sauna') ? 1 + 0.06 * clamp(run.heat || 0, 0, 7) : 1) * (b.baby > 0 ? 0.55 : 1) * (pact('only') ? 1.3 : 1) * (G && feverOn() && G.feverFlavour === 'boulder' ? 2.0 : 1);
+  // The damage of a ball hit, from relics, ball career, and chassis.
   function relicHit(b, k) {
     let m = 1;
     if (pact('glass')) m *= 1.5;
     if (pact('only')) m *= ONLY_K;
     if (pact('hoard')) m *= 1 + hoardBonus();
     if (pact('fever') && !feverOn()) m *= 0.7;
-    if (relic('apple') && b.down) m *= 2;
-    if (relic('chicken')) m *= 0.5;
-    if (relic('pacifist')) m *= 1 + 0.06 * Math.min(G.paddleHits, 25);
-    if (relic('kungfu') && b.whip) m *= Math.min(2, 1 + 0.25 * Math.max(0, (G.whipN || 1) - 1));
-    if (relic('veteran') && b.name) {
-      const r = (b.hits >= 250) + (b.hits >= 120) + (b.hits >= 60) + (b.hits >= 25);
-      if (r > (b.rank || 0)) { b.rank = r; b.name = `${RANKS[r]} ${b.name.replace(/^(Pvt\.|Sgt\.|Sir|Lord) /, '')}`; say(clamp(b.x, 90, W - 90), b.y - 22, `${b.name}!`, '#ffd23f', 1.4, true); sfx.cheer(1); }
-      m *= 1 + 0.25 * (b.rank || 0);
+    if (relic('apple') && b.down) m *= relicUp('apple') ? 2.5 : 2;
+    if (relic('chicken')) m *= 0.65;
+    if (relic('sauna') && run.heat > 0) m *= 1 + 0.05 * Math.min(run.heat, 10);
+    if (relic('pacifist')) m *= 1 + 0.08 * Math.min(G.paddleHits, 25);
+    if (relic('kungfu') && b.whip) m *= Math.min(2.5, 1 + 0.3 * Math.max(0, (G.whipN || 1) - 1));
+    if (b.slingshot > 0) m *= 2;
+    if (b.bumperBoost > 0) m *= 2;
+    // The Ball Grows Up (Gerald's Career Arc)
+    const cRank = TECH.BALL_RANKS[b.career || 0];
+    if (cRank) m *= cRank.dmg;
+    // Veteran relic (persisted across the run!)
+    if (relic('veteran')) {
+      run.vetHits = (run.vetHits || 0) + 1;
+      const vh = run.vetHits;
+      const r = (vh >= 250) + (vh >= 140) + (vh >= 70) + (vh >= 25);
+      if (r > (b.rank || 0)) { b.rank = r; if (b.name) b.name = `${RANKS[r]} ${b.name.replace(/^(Pvt\.|Sgt\.|Sir|Lord) /, '')}`; say(clamp(b.x, 90, W - 90), b.y - 22, `${b.name || RANKS[r]}!`, '#ffd23f', 1.4, true); sfx.promote(); }
+      m *= 1 + (relicUp('veteran') ? 0.35 : 0.25) * r;
     }
     if (!k) return m;
     if (k.haunt) m *= 2;
@@ -6593,11 +7389,42 @@
   }
   // A part of a fused relic is not offered again.
   const fusedAway = (id) => FUSIONS.some((f) => run.relics[f.id] && (f.a === id || f.b === id));
-  function relicChoices(not = []) {
+  const ONLY_DEAD_RELICS = ['hydra', 'twinfever', 'brood', 'daycare', 'tether', 'bola_rel'];
+  function fusionHintFor(id) {
+    if (!run) return null;
+    for (const f of FUSIONS) {
+      if (run.relics[f.id]) continue;
+      if (f.a === id && run.relics[f.b]) return { f, other: relicById(f.b) };
+      if (f.b === id && run.relics[f.a]) return { f, other: relicById(f.a) };
+    }
+    return null;
+  }
+  function relicChoices(not = [], minTier = null) {
     if (pact('hermitlife')) return [];
-    const pool = RELICS.filter((r) => !run.relics[r.id] && !r.fused && !fusedAway(r.id) && !not.includes(r.id) && (r.at || 0) <= run.level);
-    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-    return pool.slice(0, pact('none') && !run.daily ? 4 : 3);
+    let pool = RELICS.filter((r) => !run.relics[r.id] && !r.fused && !fusedAway(r.id) && !not.includes(r.id) && (r.at || 0) <= run.level && !(pact('only') && ONLY_DEAD_RELICS.includes(r.id)));
+    if (minTier === 'mythic') {
+      const m = pool.filter((r) => r.tier === 'mythic' || r.tier === 'rare');
+      if (m.length) pool = m;
+    } else if (minTier === 'rare') {
+      const m = pool.filter((r) => r.tier !== 'common');
+      if (m.length) pool = m;
+    }
+    // Weighted draft: boost fusion partners 2.8x and Mythic/Rare slightly on higher levels
+    const count = pact('none') && !run.daily ? 4 : 3;
+    const picked = [];
+    const bag = pool.slice();
+    while (picked.length < count && bag.length) {
+      const weights = bag.map((r) => {
+        let w = r.tier === 'mythic' ? (run.level >= 10 ? 1.4 : 0.8) : r.tier === 'cursed' ? 0.9 : 1;
+        if (fusionHintFor(r.id)) w *= 2.8;
+        return w;
+      });
+      const sum = weights.reduce((a, b) => a + b, 0);
+      let roll = Math.random() * sum, idx = 0;
+      for (let i = 0; i < bag.length; i++) { roll -= weights[i]; if (roll <= 0) { idx = i; break; } }
+      picked.push(bag.splice(idx, 1)[0]);
+    }
+    return picked;
   }
   function fuseRelics(f) {
     delete run.relics[f.a]; delete run.relics[f.b]; run.relics[f.id] = true;
@@ -6608,25 +7435,32 @@
   // not = relics that a reroll leaves out
   function showRelics(not = []) {
     mode = 'relic'; pauseBtn.style.display = 'none';
-    relicShown = relicChoices(not).map((r) => r.id);
+    const minTier = run.pendingRelic === 'mythic' ? 'mythic' : run.pendingRelic === 'rare' ? 'rare' : (lastSummary && lastSummary.boss ? 'mythic' : null);
+    relicShown = relicChoices(not, minTier).map((r) => r.id);
     // the Cursed Heirloom: each card carries one twist, and the twist stays for the whole run
     const twists = ['grease', 'tiny', 'bouncy'].sort(() => Math.random() - 0.5), cursed = !!run.heirloom;
     relicTwist = {};
     if (cursed) relicShown.forEach((id, i) => { relicTwist[id] = twists[i % twists.length]; });
     const twist = (id) => (cursed ? `<br><span class="curse">－ ${ODDS[relicTwist[id]].icon} ${ODDS[relicTwist[id]].name}: ${ODDS[relicTwist[id]].text}</span>` : '');
-    const cards = relicShown.map(relicById).map((r, i) => `<button class="relic" data-relic="${r.id}" style="animation-delay:${i * 0.12}s">
-      <span class="ric">${r.icon}</span><span class="rnm">${r.name}</span><span class="rds">${r.desc}${twist(r.id)}</span></button>`).join('');
-    const reroll = run.reroll && relicChoices(relicShown).length ? '<button class="big alt" data-act="reroll">🔄 Three other relics</button>' : '';
-    showOverlay(`<div class="center"><div class="tally-sub">${cursed ? 'THE CURSED HEIRLOOM' : 'A GIFT FROM THE BAZAAR'}</div><h2>Pick a relic</h2>${snailBubble('relicPick')}<div class="relics">${cards}</div>
-      ${reroll}<div class="hint">${cursed ? 'The relic and its twist last for the whole run.' : 'Relics last for the whole run.'}</div></div>`, 'see');
+    const cards = relicShown.map(relicById).map((r, i) => {
+      const tm = TECH.RELIC_TIERS[r.tier || 'common'] || TECH.RELIC_TIERS.common;
+      const fh = fusionHintFor(r.id);
+      const fuseBadge = fh ? `<div class="rfuse">⚗️ Fuses with ${fh.other.icon} ${fh.other.name} → ${fh.f.icon} ${fh.f.name}</div>` : '';
+      return `<button class="relic" data-relic="${r.id}" style="animation-delay:${i * 0.12}s;border-color:${tm.border};background:${tm.bg}">
+        <span class="ric">${r.icon}</span><span class="rnm">${r.name}<span class="rtier" style="color:${tm.color}">${tm.label}</span></span>
+        <span class="rds">${r.desc}${twist(r.id)}${fuseBadge}</span></button>`;
+    }).join('');
+    const reroll = run.reroll && relicChoices(relicShown, minTier).length ? '<button class="big alt" data-act="reroll">🔄 Three other relics</button>' : '';
+    showOverlay(`<div class="center"><div class="tally-sub">${cursed ? 'THE CURSED HEIRLOOM' : minTier === 'mythic' ? '🏛️ GILDED PEDESTAL' : 'A GIFT FROM THE BAZAAR'}</div><h2>Pick a relic</h2>${snailBubble('relicPick')}<div class="relics">${cards}</div>
+      ${reroll}<div class="hint">${cursed ? 'The relic and its twist last for the whole run.' : 'Relics last for the whole run. Fusions combine Upstairs!'}</div></div>`, 'see');
     sfx.relic();
   }
   function relicBricks(b, cx, cy) {
-    if (relic('popcorn') && Math.random() < 0.2) {
+    if (relic('popcorn') && Math.random() < (relicUp('popcorn') ? 0.35 : 0.22)) {
       const near = G.bricks.filter((o) => o.alive && o.type !== 'stone' && Math.abs(o.col - b.col) + Math.abs(o.row - b.row) === 1);
-      if (near.length) { const o = pick(near); after(0.07, () => { burst(o.x + o.w / 2, o.y + o.h / 2, '#fff6c0', 5, 120); hitBrick(o, 2 + lv('dmg'), false); }); }
+      if (near.length) { const o = pick(near); after(0.07, () => { burst(o.x + o.w / 2, o.y + o.h / 2, '#fff6c0', 5, 120); hitBrick(o, Math.max(2, Math.round(ballDmg() * 0.65)), false); }); }
     }
-    if (relic('midas') && run.stats.bricks % 12 === 0) {
+    if (relic('midas') && run.stats.bricks % (relicUp('midas') ? 8 : 12) === 0) {
       const opts = G.bricks.filter((o) => o.alive && o.type === 'normal' && !o.mimic && !o.wanted);
       if (opts.length) { const o = pick(opts); o.type = 'gold'; o.flash = 0.3; o.punch = 1; ring(o.x + o.w / 2, o.y + o.h / 2, 40, '#ffd23f', 0.4); say(o.x + o.w / 2, o.y - 6, 'MIDAS!', '#ffd23f', 0.9); }
     }
@@ -6634,6 +7468,7 @@
     if (relic('leech') && run.stats.bricks % 60 === 0) {
       if (run.lives < maxLives()) { run.lives++; sfx.life(); say(cx, cy, '+1 LIFE', '#ff5c8a', 1.2); } else dropCoin(cx, cy, 15, true);
     }
+    if (relic('bloodclock') && G.clock > 0) G.clock = Math.max(0, G.clock - (relicUp('bloodclock') ? 0.45 : 0.3));
   }
 
   // Rebound: one brick next to k takes dmg.
@@ -6746,6 +7581,11 @@
     say(clamp(x, 70, W - 70), y - 18, called ? 'CALLED IT! ×2' : n > 1 ? 'BULLSEYE ×' + n : 'BULLSEYE!', called ? '#7cf2ff' : '#fff27a', 0.9, n >= 5 || called);
     pip('pipBull');
     for (let i = 0; i < n * (special('dayoff') ? 2 : 1) * (called ? 2 : 1); i++) collectCoin({ x, y, val: coinWorth() });
+    if (techLv('t_bounty')) {
+      const bonus = (techLv('t_bounty') + 1) * 3;
+      for (let i = 0; i < bonus; i++) spawnCoin(x, y, coinWorth(), true);
+      addFever(0.1 * (techLv('t_bounty') + 1));
+    }
     if (G.bulls % BULL_CAPSULE === 0 && G.fx.jar <= 0) { G.pus.push({ x, y, vy: 110, k: rollPU() }); say(clamp(x, 70, W - 70), y - 38, "PIP'S TIP!", '#8fb4ff', 1.1); }
     if (lv('tack')) after(0.06, () => explode(x, y, TACK_RAD, Math.max(1, Math.round(ballDmg())), '#ff5c8a', true));
   }
@@ -6874,7 +7714,7 @@
   }
 
   // ---------- shop deals ----------
-  function rollDeals() {
+  function rollDeals(allowSundry = false) {
     run.deals = []; run.sundry = null;
     run.dareOffer = pick(Object.keys(DARES).filter((k) => DARES[k].ok()));
     const next = levelDef(run.level), fixed = next.boss || next.wheel || next.map.some((row) => /[XL()]/.test(row));
@@ -6882,8 +7722,9 @@
     run.offer = pick(specialPool(next, run.level)).id;
     if (run.level < FROM.sales || pact('mail')) return;
     const pool = upgradePool();
-    for (let i = 0; i < 2 && pool.length; i++) run.deals.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0].id);
-    sundryShift();
+    const saleCount = 2 + (techLv('t_deals') ? 2 : 0);
+    for (let i = 0; i < saleCount && pool.length; i++) run.deals.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0].id);
+    if (allowSundry) sundryShift();
   }
 
   // ---------- level results ----------
@@ -6923,6 +7764,7 @@
       ${s.spilled >= Math.max(5, s.picked * 0.15) ? chip(`🪙 ${s.spilled} coins fell past the paddle.`) : ''}
       ${s.bet && !s.betWon ? chip(`🎟️ Speed bet lost: −${s.bet} coins`, 'bad') : ''}
       ${s.dare && !s.darePay ? chip(`🤞 Dare failed: ${s.dare.toLowerCase()}`) : ''}
+      ${s.tp ? chip(`⚡ +${s.tp} Tech Point${s.tp > 1 ? 's' : ''} (${run.tp} total) — spend in 🌳 Tech Tree or 🛠️ Paddle Lab!`, 'new') : ''}
       ${s.seals ? chip(`🦭 +${s.seals} Bazaar Seal${s.seals > 1 ? 's' : ''}. You have ${run.seals}. Spend them Upstairs.`, 'new') : ''}
       ${s.boyQuit ? chip('🧢 The ball boy quit: you could not pay his wage.', 'bad') : ''}
       ${s.debtPaid ? chip('🏚️ The mortgage is paid. Mortimer frames the receipt.', 'new') : s.mortgage ? chip(`🏚️ Mortgage: ${s.debt} coins still to pay.`) : ''}
@@ -6934,15 +7776,20 @@
   }
   function countUp() {
     const els = [...ov.querySelectorAll('[data-count]')], t0 = performance.now();
+    let lastTick = 0, skipped = false;
+    const snap = () => { skipped = true; els.forEach((el) => { el.textContent = el.dataset.count; }); };
+    const body = ov.querySelector('.tbody');
+    if (body) body.addEventListener('click', snap, { once: true });
     function tick(now) {
-      if (!els.length || !els[0].isConnected) return;
-      let busy = false;
+      if (skipped || !els.length || !els[0].isConnected) return;
+      let busy = false, anyTick = false;
       els.forEach((el, i) => {
-        const k = clamp((now - t0 - 500 - i * 220) / 600, 0, 1);
+        const k = clamp((now - t0 - 400 - i * 180) / 520, 0, 1);
         el.textContent = Math.round(+el.dataset.count * (1 - Math.pow(1 - k, 3)));
         if (k < 1) busy = true;
-        if (k > 0 && k < 1) sfx.tick();
+        if (k > 0 && k < 1) anyTick = true;
       });
+      if (anyTick && now - lastTick > 55) { lastTick = now; sfx.tick(); }
       if (busy) requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
@@ -6962,11 +7809,12 @@
     openShop();
   }
   // From level FORK_FROM, after every third level, the snail offers three ways on.
-  const FORK_FROM = 21;
+  const FORK_FROM = 12;
   const FORKS = {
     skip: { icon: '🚪', name: 'The Shortcut', text: () => `Skip level ${run.level}. You get its clear bonus: ${forkPay()} coins.`, line: 'Nobody uses it. It is quite clean.' },
     scenic: { icon: '🌄', name: 'The Scenic Route', text: () => 'A bonus round, right now.', line: 'Slow. Pretty. My kind of road.' },
     alley: { icon: '🕳️', name: 'The Back Alley', text: () => 'The next level has a special of the day and pays its bonus twice.', line: 'I would not. So you should.' },
+    bootleg: { icon: '🖨️', name: "Ambrose's Bootleg Copy", text: () => 'Play a shady mirrored knockoff of the next map with extra blimps, weird bricks & +45% coins!', line: 'Printed behind the skips. Do not tell the Auditor.' },
   };
   const forkPay = () => Math.round((15 + run.level * 4) * COIN_MULT * levelVal());
   // The doors that are open. A level that gives a relic cannot be skipped; before a boss only the Scenic Route is open.
@@ -6987,7 +7835,9 @@
     if (k === 'scenic') { startSafari(pick(BONUS_ORDER)); return; }
     if (k === 'skip') {
       run.coins += forkPay(); run.level++;
-      rollDeals(); recordBest();
+      rollDeals(true); recordBest();
+    } else if (k === 'bootleg') {
+      run.bootleg = true; quip('bootleg');
     } else {
       run.alley = true; run.nextSpecial = pick(specialPool(levelDef(run.level), run.level)).id;
     }
@@ -7362,21 +8212,141 @@
     ctx.fillStyle = g; rr(x, y, w, PADDLE_H, 7); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.55)'; rr(x + 5, y + 2, w - 10, 3, 1.5); ctx.fill();
   }
+  // Shared renderer for both live gameplay paddle AND Paddle Lab live preview canvas!
+  function drawPaddleRig(c, cx, y, w, t, ch, slots, opts = {}) {
+    const x = cx - w / 2, h = PADDLE_H;
+    const stun = !!opts.stun, glue = !!opts.glue, vx = opts.vx || 0;
+    const topC = stun ? '#d8ffb0' : glue ? '#fff3a8' : ch.color;
+    const botC = stun ? '#4f9a1e' : glue ? '#e0a800' : ch.trim;
+
+    // Underbelly Core attachment (drawn beneath hull)
+    if (slots.core === 'att_grav') {
+      c.save(); c.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) {
+        const rr0 = 10 + i * 7 + Math.sin(t * 6 + i) * 2;
+        c.strokeStyle = `rgba(180,124,255,${0.55 - i * 0.14})`; c.lineWidth = 2;
+        c.beginPath(); c.arc(cx, y + h + 4, rr0, 0, TAU); c.stroke();
+      }
+      c.restore();
+    } else if (slots.core === 'att_burn') {
+      const fl = 10 + Math.sin(t * 28) * 5 + Math.min(12, Math.abs(vx) * 0.015);
+      c.fillStyle = '#ff6b3d'; c.beginPath(); c.moveTo(cx - 12, y + h - 1); c.lineTo(cx, y + h + fl + 6); c.lineTo(cx + 12, y + h - 1); c.fill();
+      c.fillStyle = '#ffe680'; c.beginPath(); c.moveTo(cx - 6, y + h - 1); c.lineTo(cx, y + h + fl); c.lineTo(cx + 6, y + h - 1); c.fill();
+    } else if (slots.core === 'att_furnace') {
+      const hot = !!opts.furnaceHot;
+      c.fillStyle = hot ? '#fff27a' : '#ff7a3d'; rr(cx - 14, y + h - 3, 28, 7, 3, c); c.fill();
+      c.fillStyle = hot ? '#ffffff' : '#ffe680'; rr(cx - 8, y + h - 1, 16, 3, 1.5, c); c.fill();
+    }
+
+    // Chassis hull art
+    const g = c.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, topC); g.addColorStop(1, botC);
+    if (ch.id === 'mk3') {
+      // MK-III Parabolic Dish: curved concave top
+      c.fillStyle = g; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(cx, y + 6, x + w, y); c.lineTo(x + w, y + h); c.quadraticCurveTo(cx, y + h + 4, x, y + h); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x + 6, y + 2); c.quadraticCurveTo(cx, y + 7, x + w - 6, y + 2); c.stroke();
+    } else if (ch.id === 'mk4') {
+      // MK-IV Pinball Flipper Rig: articulated twin wings
+      c.fillStyle = g; rr(x, y, w, h, 7, c); c.fill();
+      c.strokeStyle = '#fff3a8'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx - 6, y + 2); c.lineTo(cx - 6, y + h - 2); c.moveTo(cx + 6, y + 2); c.lineTo(cx + 6, y + h - 2); c.stroke();
+      c.fillStyle = '#ff5ea8'; c.beginPath(); c.arc(cx, y + h / 2, 4, 0, TAU); c.fill();
+    } else if (ch.id === 'mk5') {
+      // MK-V Dreadnought Carrier: armored flight deck + blinking runway lights + central reactor
+      c.fillStyle = g; rr(x, y - 1, w, h + 2, 5, c); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.5;
+      for (let i = 1; i < 4; i++) { const lx = x + (w * i) / 4; c.beginPath(); c.moveTo(lx, y); c.lineTo(lx, y + h); c.stroke(); }
+      const blink = Math.sin(t * 10) > 0;
+      c.fillStyle = blink ? '#7cf2a8' : '#2a5a40'; c.beginPath(); c.arc(x + 10, y + h / 2, 2.5, 0, TAU); c.arc(x + w - 10, y + h / 2, 2.5, 0, TAU); c.fill();
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(cx, y + h / 2, 4 + Math.sin(t * 8), 0, TAU); c.fill();
+    } else {
+      // MK-I Plank & MK-II Mag-Rail Sled
+      c.fillStyle = g; rr(x, y, w, h, 7, c); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.55)'; rr(x + 5, y + 2, w - 10, 3, 1.5, c); c.fill();
+      if (ch.id === 'mk2') {
+        c.fillStyle = '#ff5ea8'; rr(x + 8, y + h - 4, w - 16, 2.5, 1, c); c.fill();
+        if (Math.abs(vx) > 90 || opts.preview) {
+          const fl = 8 + Math.sin(t * 24) * 3;
+          c.fillStyle = '#5ef0ff';
+          c.beginPath(); c.moveTo(x, y + 3); c.lineTo(x - fl, y + h / 2); c.lineTo(x, y + h - 3); c.fill();
+          c.beginPath(); c.moveTo(x + w, y + 3); c.lineTo(x + w + fl, y + h / 2); c.lineTo(x + w, y + h - 3); c.fill();
+        }
+      }
+    }
+
+    // Wing Tips attachment
+    if (slots.tips === 'att_spring') {
+      c.strokeStyle = '#ff9a3d'; c.lineWidth = 2.5;
+      for (const sx of [x - 5, x + w + 1]) {
+        c.beginPath(); c.moveTo(sx, y + 2); c.lineTo(sx + 4, y + 5); c.lineTo(sx, y + 8); c.lineTo(sx + 4, y + 11); c.stroke();
+      }
+    } else if (slots.tips === 'att_bumper') {
+      for (const bx of [x, x + w]) {
+        c.fillStyle = '#ff5ea8'; c.beginPath(); c.arc(bx, y + h / 2, 7.5, 0, TAU); c.fill();
+        c.fillStyle = '#ffe680'; c.beginPath(); c.arc(bx, y + h / 2, 3.5, 0, TAU); c.fill();
+      }
+    } else if (slots.tips === 'att_blades') {
+      c.fillStyle = '#5ef0ff';
+      c.beginPath(); c.moveTo(x + 2, y + 1); c.lineTo(x - 14, y + h / 2); c.lineTo(x + 2, y + h - 1); c.fill();
+      c.beginPath(); c.moveTo(x + w - 2, y + 1); c.lineTo(x + w + 14, y + h / 2); c.lineTo(x + w - 2, y + h - 1); c.fill();
+    }
+
+    // Left Mount attachment
+    if (slots.left === 'att_saw') {
+      c.save(); c.translate(x + 12, y - 5); c.rotate(t * 10);
+      c.fillStyle = '#ffd6a0'; c.beginPath(); c.arc(0, 0, 6.5, 0, TAU); c.fill();
+      c.strokeStyle = '#ff9a3d'; c.lineWidth = 2; c.beginPath(); c.moveTo(-7, 0); c.lineTo(7, 0); c.moveTo(0, -7); c.lineTo(0, 7); c.stroke();
+      c.restore();
+    } else if (slots.left === 'att_cryo') {
+      c.fillStyle = '#8ee8ff'; rr(x + 6, y - 8, 12, 8, 3, c); c.fill();
+      if (!opts.preview) {
+        c.fillStyle = 'rgba(142,232,255,0.09)';
+        c.beginPath(); c.moveTo(x + 12, y - 8); c.lineTo(x - 28, y - 165); c.lineTo(cx, y - 165); c.closePath(); c.fill();
+      }
+    } else if (slots.left === 'att_jar') {
+      const jx = x + 6, jy = y - 14, fill = Math.min(1, (opts.jarCoins || 0) / 12);
+      c.fillStyle = 'rgba(214,251,255,0.35)'; c.strokeStyle = '#bfe9ff'; c.lineWidth = 1.5;
+      rr(jx, jy, 12, 14, 3, c); c.fill(); c.stroke();
+      if (fill > 0) { c.fillStyle = '#ffd84a'; rr(jx + 1.5, jy + 13 - fill * 11, 9, fill * 11, 2, c); c.fill(); }
+      c.fillStyle = '#c8874a'; rr(jx + 1, jy - 2, 10, 3, 1, c); c.fill();
+    }
+
+    // Right Mount attachment
+    if (slots.right === 'att_prism') {
+      c.fillStyle = '#ff7cf0';
+      c.beginPath(); c.moveTo(x + w - 12, y - 11); c.lineTo(x + w - 5, y); c.lineTo(x + w - 19, y); c.closePath(); c.fill();
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x + w - 12, y - 4, 2.2, 0, TAU); c.fill();
+    } else if (slots.right === 'att_tesla') {
+      const tx = x + w - 12;
+      c.strokeStyle = '#9ab8ff'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(tx, y); c.lineTo(tx, y - 11); c.stroke();
+      const chg = opts.tesla != null ? opts.tesla : 0.7;
+      c.fillStyle = chg > 0.7 ? '#ffffff' : '#9ab8ff'; c.beginPath(); c.arc(tx, y - 12, 3.5 + chg * 2, 0, TAU); c.fill();
+    } else if (slots.right === 'att_mortar') {
+      c.save(); c.translate(x + w - 12, y - 2); c.rotate(-0.25);
+      c.fillStyle = '#ff9a3d'; rr(-4, -10, 8, 11, 2, c); c.fill();
+      c.fillStyle = '#2a1700'; c.fillRect(-3, -10, 6, 3);
+      c.restore();
+    }
+  }
   function drawPaddle(t) {
     if (lv('chill')) { ctx.fillStyle = `rgba(126,224,255,${0.025 * lv('chill')})`; ctx.fillRect(0, PADDLE_Y - CHILL_H, W, CHILL_H); }
-    const sq = paddle.squish, w = paddle.w * (1 + sq * 0.1), y = PADDLE_Y + sq * 3, x = paddle.x - w / 2;
+    const sq = paddle.squish, kick = paddle.kick || 0, w = paddle.w * (1 + sq * 0.1), y = PADDLE_Y + sq * 3 - kick * 8, x = paddle.x - w / 2;
     const glue = G.fx.glue > 0, fire = G.fx.fire > 0, stun = G.stun > 0;
-    const col = stun ? '#9cff57' : glue ? '#ffe066' : feverOn() ? rainbow(t) : '#5ef0ff';
+    const ch = myChassis(), slots = (run && run.paddle && run.paddle.slots) || {};
+    const col = stun ? '#9cff57' : glue ? '#ffe066' : feverOn() ? rainbow(t) : ch.color;
     ctx.globalCompositeOperation = 'lighter';
     glow(paddle.x, y + PADDLE_H / 2, w * 0.8, col, 0.4, 26);
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    if (relic('mirror')) { ctx.globalAlpha = 0.55; paddleBody(W - paddle.x, paddle.w * 0.7, PADDLE_Y, '#ffd0f5', '#b04aff'); ctx.globalAlpha = 1; }
+    if (relic('mirror')) {
+      const mx = W - paddle.x;
+      ctx.strokeStyle = 'rgba(196,139,255,0.22)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(paddle.x, PADDLE_Y + 7); ctx.lineTo(mx, PADDLE_Y + 7); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = 0.55; paddleBody(mx, paddle.w * 0.7, PADDLE_Y, '#ffd0f5', '#b04aff'); ctx.globalAlpha = 1;
+    }
     if (relic('latepaddle')) { ctx.globalAlpha = 0.4; paddleBody(lateX(), paddle.w * 0.6, PADDLE_Y, '#d6ffe6', '#3fbf7a'); ctx.globalAlpha = 1; }
     if (relic('hats') && run.hats) { ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; for (let i = 0; i < Math.min(run.hats, 10); i++) ctx.fillText('🎩', paddle.x - paddle.w / 2 + 12, PADDLE_Y + 2 - i * 8); }
     if (relic('strike')) { ctx.font = '15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('🪧', paddle.x + paddle.w / 2 - 12, PADDLE_Y + 2); }
-    if (G.shield > 0) { ctx.strokeStyle = 'rgba(110,231,255,0.6)'; ctx.lineWidth = 2; rr(x - 7, y - 7, w + 14, PADDLE_H + 14, 12); ctx.stroke(); }
-    paddleBody(paddle.x, w, y, stun ? '#d8ffb0' : glue ? '#fff3a8' : '#d6fbff', stun ? '#4f9a1e' : glue ? '#e0a800' : '#2f8cff');
-    ctx.fillStyle = col; rr(x + 2, y + 4, 4, PADDLE_H - 8, 2); ctx.fill(); rr(x + w - 6, y + 4, 4, PADDLE_H - 8, 2); ctx.fill();
+    if (G.shield > 0) { ctx.strokeStyle = 'rgba(110,231,255,0.65)'; ctx.lineWidth = 2; rr(x - 7, y - 7, w + 14, PADDLE_H + 14, 12); ctx.stroke(); }
+    drawPaddleRig(ctx, paddle.x, y, w, t, ch, slots, { stun, glue, vx: paddle.vx, jarCoins: G.jar ? G.jar.coins : 0, tesla: G.tesla || 0, furnaceHot: G.furnaceHot });
     if (capped('width')) {
       const tw = (w / 2) * (1 - TIP_OFF);
       ctx.fillStyle = '#ff9a3d'; rr(x, y, tw, PADDLE_H, 7); ctx.fill(); rr(x + w - tw, y, tw, PADDLE_H, 7); ctx.fill();
@@ -7398,6 +8368,65 @@
     if (ml) {
       ctx.strokeStyle = 'rgba(255,216,74,0.12)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(paddle.x, PADDLE_Y, magnetR(ml), Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+    }
+  }
+  function drawOverclocked(t) {
+    // Wormhole Rails glowing side portals
+    if (relic('wormhole')) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const a = 0.35 + 0.15 * Math.sin(t * 6);
+      ctx.fillStyle = `rgba(94,240,255,${a})`; ctx.fillRect(0, HUD_H, 4, PADDLE_Y - HUD_H);
+      ctx.fillStyle = `rgba(255,122,217,${a})`; ctx.fillRect(W - 4, HUD_H, 4, PADDLE_Y - HUD_H);
+      ctx.restore();
+    }
+    // Singularity Core swirling gravity well
+    if (G.well) {
+      const w = G.well;
+      ctx.save(); ctx.translate(w.x, w.y); ctx.rotate(t * 5);
+      for (let i = 0; i < 4; i++) {
+        ctx.strokeStyle = i === 0 ? '#ffffff' : '#c08cff'; ctx.lineWidth = 3 - i * 0.5;
+        ctx.globalAlpha = (0.75 - i * 0.15) * Math.min(1, w.t);
+        ctx.beginPath(); ctx.arc(0, 0, 12 + i * 11, i, i + Math.PI * 1.3); ctx.stroke();
+      }
+      ctx.fillStyle = '#120826'; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(0, 0, 11, 0, TAU); ctx.fill();
+      ctx.restore(); ctx.globalAlpha = 1;
+    }
+    // Neon Pinball Bumpers (relic or Pinball Fever)
+    for (const bp of (G.pinBumpers || []).concat(G.feverBumpers || [])) {
+      const fl = bp.flash > 0;
+      ctx.save();
+      ctx.fillStyle = fl ? '#ffffff' : '#2a164a'; ctx.strokeStyle = fl ? '#ffe680' : '#ff5ea8'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(bp.x, bp.y, bp.r + (fl ? 3 : 0), 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = fl ? '#ff5ea8' : '#ffe680'; ctx.beginPath(); ctx.arc(bp.x, bp.y, bp.r * 0.45, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    // Bola elastic clothesline
+    if (G.bola && !G.bola.a.dead && !G.bola.b.dead) {
+      ctx.save(); ctx.strokeStyle = '#5ef0ff'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(G.bola.a.x, G.bola.a.y); ctx.lineTo(G.bola.b.x, G.bola.b.y); ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(G.bola.a.x, G.bola.a.y); ctx.lineTo(G.bola.b.x, G.bola.b.y); ctx.stroke();
+      ctx.restore();
+    }
+    // Arc Tether crackling plasma link
+    if (G.tetherPair && !G.tetherPair[0].dead && !G.tetherPair[1].dead) {
+      const [a, b] = G.tetherPair, mx = (a.x + b.x) / 2 + rand(-8, 8), my = (a.y + b.y) / 2 + rand(-8, 8);
+      ctx.save(); ctx.strokeStyle = relic('sawchain') ? '#ffe680' : '#7cf2ff'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mx, my); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.restore();
+    }
+    // Capsule Mini-Drone Orbs
+    for (const o of G.orbs || []) {
+      ctx.fillStyle = '#7cf2a8'; ctx.beginPath(); ctx.arc(o.x, o.y, 5.5, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(o.x, o.y, 2.2, 0, TAU); ctx.fill();
+    }
+    // Disco Fever pulsing spotlights
+    if (feverOn() && G.feverFlavour === 'disco') {
+      const bt = A.beat();
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.08 + bt * 0.14;
+      ctx.fillStyle = rainbow(t * 2); ctx.beginPath(); ctx.moveTo(W / 2, HUD_H); ctx.lineTo(W * 0.15 + Math.sin(t * 3) * 80, H); ctx.lineTo(W * 0.45 + Math.sin(t * 3) * 80, H); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = rainbow(t * 2, 4); ctx.beginPath(); ctx.moveTo(W / 2, HUD_H); ctx.lineTo(W * 0.55 + Math.cos(t * 3) * 80, H); ctx.lineTo(W * 0.85 + Math.cos(t * 3) * 80, H); ctx.closePath(); ctx.fill();
+      ctx.restore();
     }
   }
   // The ball boy at the bottom of the field, with a ring that shrinks while the player can tap.
@@ -7453,6 +8482,26 @@
     }
     ctx.fillStyle = 'rgba(120,200,255,0.35)'; ctx.beginPath(); ctx.arc(b.x + b.r * 0.25, b.y + b.r * 0.3, b.r * 0.6, 0, TAU); ctx.fill();
     if (b.pierce > 0 && !fire) { ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 1, 0, TAU); ctx.stroke(); }
+    // Buzzsaw Ball relic rotating saw teeth
+    if (relic('sawblade')) {
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(tAcc * 14);
+      ctx.strokeStyle = '#ffd6a0'; ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; ctx.beginPath(); ctx.moveTo(Math.cos(a) * b.r, Math.sin(a) * b.r); ctx.lineTo(Math.cos(a + 0.25) * (b.r + 4), Math.sin(a + 0.25) * (b.r + 4)); ctx.stroke(); }
+      ctx.restore();
+    }
+    // The Ball Grows Up (Gerald's Career Arc accessories!)
+    if ((b.career || 0) >= 3) {
+      // Chairman halo + moustache
+      ctx.strokeStyle = '#ffe680'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(b.x, b.y - b.r - 4, b.r * 0.75, 2.5, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#3a2400'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(b.x - 4, b.y + 1); ctx.quadraticCurveTo(b.x, b.y - 1.5, b.x + 4, b.y + 1); ctx.stroke();
+    } else if ((b.career || 0) === 2) {
+      // Senior Partner monocle
+      ctx.strokeStyle = '#ffe680'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(b.x + 2, b.y - 1, b.r * 0.45, 0, TAU); ctx.stroke();
+    } else if ((b.career || 0) === 1) {
+      // Junior Bouncer tiny Pip cap
+      ctx.fillStyle = '#2f8cff'; ctx.beginPath(); ctx.arc(b.x, b.y - b.r + 1, b.r * 0.65, Math.PI, 0); ctx.fill();
+      ctx.fillRect(b.x, b.y - b.r, b.r * 0.9, 2);
+    }
     if (b.potato && b.potato.n) {
       ctx.fillStyle = '#5a3200'; ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.potato.n, b.x, b.y + 0.5);
     }
@@ -8115,6 +9164,7 @@
     if (special('night') && G.clearT < 0) drawNight();
     drawPins(t);
     drawDrones(t);
+    drawOverclocked(t);
     if (!(G.api && ROUNDS[G.safari].hidePaddle)) drawPaddle(t);
     drawBoy(t);
     drawGraves();

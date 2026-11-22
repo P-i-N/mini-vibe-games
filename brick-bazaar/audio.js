@@ -383,6 +383,14 @@ window.BBAudio = (() => {
     dice: [0, () => { for (let i = 0; i < 3; i++) tone(ct(2, ri(4)), 0.04, { vol: 0.04, at: i * 0.06 }); }],
     cheer: [150, (tier = 0) => { for (const f of climb(1, Math.min(tier, 4), 3)) tone(f, 0.28, { type: 'sawtooth', vol: 0.035 }); noise(0.1, { type: 'highpass', f: 4000, vol: 0.03 }); }],
     overdrive: [0, () => { const f = ct(0, 0); tone(f, 0.35, { type: 'sawtooth', vol: 0.05, to: f * 4 }); arp(climb(2, 0, 4), 0.05, { vol: 0.03, dur: 0.08 }); }],
+    promote: [120, () => cadence([0, 2, 4, 7], 'brass', 0.055, { step: 0.75, hold: 0.8, chord: 'bell' })],
+    teaSip: [0, () => { const f = ct(1, 0); tone(f, 0.22, { type: 'sine', vol: 0.055, to: f * 1.8 }); noise(0.16, { type: 'bandpass', f: 2200, q: 3, vol: 0.025 }); }],
+    clinkJar: [45, (n = 0) => { const f = ct(2, int(n, 4)); tone(f * 2, 0.09, { type: 'sine', vol: 0.05 }); noise(0.02, { type: 'bandpass', f: 6500, q: 6, vol: 0.025 }); }],
+    glassBreak: [0, () => { noise(0.28, { type: 'highpass', f: 3400, vol: 0.09 }); arp(climb(3, 0, 5).reverse(), 0.025, { type: 'triangle', vol: 0.035, dur: 0.06 }); }],
+    bolaWhip: [90, () => { noise(0.14, { type: 'bandpass', f: 1400, to: 3600, q: 2, vol: 0.045 }); tone(ct(1, 2), 0.12, { type: 'triangle', vol: 0.04, to: ct(2, 2) }); }],
+    tesla: [70, () => { noise(0.09, { type: 'bandpass', f: 4800, q: 4, vol: 0.05 }); tone(ct(2, ri(4)), 0.08, { type: 'sawtooth', vol: 0.03, to: ct(3, 0) }); }],
+    techBuy: [0, () => cadence([0, 3, 5, 7], 'kalimba', 0.055, { step: 0.6, hold: 0.7, chord: 'glock' })],
+    flip: [60, () => { const f = ct(1, 0); tone(f, 0.09, { type: 'triangle', vol: 0.07, to: f * 2.4 }); noise(0.03, { type: 'bandpass', f: 2600, vol: 0.03 }); }],
     // bell chord tones that climb with n
     ding: [0, (n = 0) => melo('ding', 'bell', 1, 0.07, (ch) => tones(ch, ch[1] + 12, ch[1] + 40)[int(n, 6)])],
     squawk: [60, (n = 0) => { const f = ct(1, Math.min(n, 5)); tone(f * 1.5, 0.05, { type: 'square', vol: 0.035, to: f }); tone(f, 0.09, { type: 'sawtooth', vol: 0.04, to: f * 1.3, at: 0.05 }); }],
@@ -618,8 +626,12 @@ window.BBAudio = (() => {
       musicFilter.frequency.setTargetAtTime(MIX[l].cutoff, ctx.currentTime, 0.5);
       delay.delayTime.setTargetAtTime(echoTime(), ctx.currentTime, 0.1);
     },
-    // A fever lifts the song by two semitones from the next bar. on = false puts it back.
-    fever(on) { lift = on ? 2 : 0; wantKey = baseKey + lift; cut = true; },
+    // A fever lifts the song from the next bar; optional flavour shifts the lift/feel. on = false puts it back.
+    fever(on, flavour) {
+      const lifts = { pinball: 3, disco: 2, boulder: -2, monsoon: 4, tea: 5 };
+      lift = on ? (lifts[flavour] != null ? lifts[flavour] : 2) : 0;
+      wantKey = baseKey + lift; cut = true;
+    },
     // The streak count. A long streak makes the arpeggio faster, adds hats and opens the filter.
     streak(n) {
       const was = hot; hot = n;
